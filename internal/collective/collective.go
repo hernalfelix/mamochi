@@ -1,0 +1,201 @@
+// Package collective is how Mamochis learn from each other. Each device
+// signs short reports (file hashes only, never files or personal data) and
+// sends them to a hub. The hub publishes a feed: hashes that enough
+// independent Mamochis confirmed as malicious, and new hashes that appeared
+// on many devices in a short time, which is how swarm campaigns look from
+// the outside. The feed carries a root hash so it can be anchored on chain
+// and checked by anyone.
+package collective
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Verdict values a device can report.
+const (
+	Malicious = "malicious" // the user confirmed it as bad (quarantined or killed)
+	Seen      = "seen"      // a new program or download appeared on this device
+)
+
+// Sighting is one hash in a report.
+type Sighting struct {
+	SHA256  string `json:"sha256"`
+	Verdict string `json:"verdict"`
+	Kind    string `json:"kind"` // program, download, autorun
+}
+
+// Report is what one device sends.
+type Report struct {
+	Device    string     `json:"device"` // hex ed25519 public key
+	At        time.Time  `json:"at"`
+	Sightings []Sighting `json:"sightings"`
+}
+
+// Entry is one hash in the feed.
+type Entry struct {
+	SHA256    string    `json:"sha256"`
+	Reports   int       `json:"reports"`
+	Devices   int       `json:"devices"`
+	FirstSeen time.Time `json:"firstSeen"`
+}
+
+// Feed is what devices download.
+type Feed struct {
+	Generated time.Time `json:"generated"`
+	Threshold int       `json:"threshold"`
+	Malicious []Entry   `json:"malicious"`
+	Swarms    []Entry   `json:"swarms"`
+	Root      string    `json:"root"`
+}
+
+// Root is the sha256 over the sorted malicious hashes, the value that can be
+// anchored on chain.
+func Root(malicious []Entry) string {
+	hs := make([]string, len(malicious))
+	for i, e := range malicious {
+		hs[i] = e.SHA256
+	}
+	sort.Strings(hs)
+	sum := sha256.Sum256([]byte(strings.Join(hs, "\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+// Sign returns body and signature headers for a report.
+func Sign(key ed25519.PrivateKey, r Report) ([]byte, string, error) {
+	r.Device = hex.EncodeToString(key.Public().(ed25519.PublicKey))
+	body, err := json.Marshal(r)
+	if err != nil {
+		return nil, "", err
+	}
+	return body, hex.EncodeToString(ed25519.Sign(key, body)), nil
+}
+
+// Verify checks a signed report body.
+func Verify(body []byte, sig string) (Report, error) {
+	var r Report
+	if err := json.Unmarshal(body, &r); err != nil {
+		return r, err
+	}
+	pub, err := hex.DecodeString(r.Device)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return r, errors.New("bad device key")
+	}
+	s, err := hex.DecodeString(sig)
+	if err != nil || !ed25519.Verify(pub, body, s) {
+		return r, errors.New("bad signature")
+	}
+	return r, nil
+}
+
+// Client talks to a hub and caches the feed for offline use.
+type Client struct {
+	Hub   string
+	Key   ed25519.PrivateKey
+	Cache string
+	HTTP  *http.Client
+
+	mu  sync.RWMutex
+	bad map[string]int
+}
+
+// NewClient loads any cached feed.
+func NewClient(hub string, key ed25519.PrivateKey, cache string) *Client {
+	c := &Client{Hub: strings.TrimRight(hub, "/"), Key: key, Cache: cache, HTTP: &http.Client{Timeout: 15 * time.Second}}
+	if b, err := os.ReadFile(cache); err == nil {
+		var f Feed
+		if json.Unmarshal(b, &f) == nil {
+			c.load(f)
+		}
+	}
+	return c
+}
+
+func (c *Client) load(f Feed) {
+	bad := make(map[string]int, len(f.Malicious))
+	for _, e := range f.Malicious {
+		bad[e.SHA256] = e.Devices
+	}
+	c.mu.Lock()
+	c.bad = bad
+	c.mu.Unlock()
+}
+
+// Verdict implements detect.Intel.
+func (c *Client) Verdict(h string) (bool, int) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	n, ok := c.bad[h]
+	return ok, n
+}
+
+// Known returns how many malicious hashes the cached feed holds.
+func (c *Client) Known() int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return len(c.bad)
+}
+
+// Pull downloads the latest feed and caches it.
+func (c *Client) Pull() (Feed, error) {
+	var f Feed
+	if c.Hub == "" {
+		return f, errors.New("no collective hub configured")
+	}
+	resp, err := c.HTTP.Get(c.Hub + "/v1/feed")
+	if err != nil {
+		return f, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return f, fmt.Errorf("hub answered %s", resp.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return f, err
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return f, err
+	}
+	if Root(f.Malicious) != f.Root {
+		return f, errors.New("feed root does not match its contents; ignoring it")
+	}
+	c.load(f)
+	_ = os.WriteFile(c.Cache, b, 0o600)
+	return f, nil
+}
+
+// Push sends a signed report.
+func (c *Client) Push(s []Sighting) error {
+	if c.Hub == "" || len(s) == 0 {
+		return nil
+	}
+	body, sig, err := Sign(c.Key, Report{At: time.Now().UTC(), Sightings: s})
+	if err != nil {
+		return err
+	}
+	req, _ := http.NewRequest(http.MethodPost, c.Hub+"/v1/reports", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Mamochi-Signature", sig)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("hub answered %s", resp.Status)
+	}
+	return nil
+}

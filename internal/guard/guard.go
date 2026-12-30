@@ -1,0 +1,254 @@
+// Package guard ties Mamochi together: scan, learn, score, remember the
+// findings, carry out the actions the user approves and share what it
+// learned with the collective.
+package guard
+
+import (
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/hernalfelix/mamochi/internal/baseline"
+	"github.com/hernalfelix/mamochi/internal/collective"
+	"github.com/hernalfelix/mamochi/internal/detect"
+	"github.com/hernalfelix/mamochi/internal/respond"
+	"github.com/hernalfelix/mamochi/internal/sensor"
+	"github.com/hernalfelix/mamochi/internal/state"
+)
+
+// Guard is one Mamochi.
+type Guard struct {
+	Dir     state.Dir
+	Config  state.Config
+	Intel   *collective.Client
+	Options sensor.Options
+	// Collect is replaceable in tests.
+	Collect func(sensor.Options) sensor.Snapshot
+}
+
+// Open loads settings and the collective cache.
+func Open(dir state.Dir) (*Guard, error) {
+	cfg, err := dir.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	key, err := dir.Identity()
+	if err != nil {
+		return nil, err
+	}
+	return &Guard{
+		Dir:     dir,
+		Config:  cfg,
+		Intel:   collective.NewClient(cfg.HubURL, key, dir.Feed()),
+		Options: sensor.DefaultOptions(),
+		Collect: sensor.Collect,
+	}, nil
+}
+
+// Scan runs one scan. During the learning phase it records what is normal
+// and reports nothing. Afterwards it reports changes; new watched files are
+// learned without hiding later edits to them.
+func (g *Guard) Scan() (state.Report, error) {
+	b, err := baseline.Load(g.Dir.Baseline())
+	if err != nil {
+		return state.Report{}, err
+	}
+	snap := g.Collect(g.Options)
+	r := state.Report{At: snap.TakenAt, Host: snap.Host, OS: snap.OS, Errors: snap.Errors}
+	r.Watched = map[string]int{
+		"programs":  len(snap.Processes),
+		"listeners": len(snap.Listeners),
+		"autoruns":  len(snap.Autoruns),
+		"files":     len(snap.Files),
+		"downloads": len(snap.Downloads),
+		"aiEgress":  len(snap.AIEgress),
+	}
+	if b.Learning() {
+		b.Learn(snap)
+		r.Learning = b.Learning()
+	} else {
+		r.Findings = detect.Analyze(withoutSelf(b.Diff(snap)), g.Intel)
+		b.LearnFiles(snap)
+		b.Scans++
+	}
+	r.Scans = b.Scans
+	if err := b.Save(g.Dir.Baseline()); err != nil {
+		return r, err
+	}
+	return r, g.Dir.SaveReport(r)
+}
+
+// withoutSelf drops changes caused by Mamochi's own executable, which
+// changes on every upgrade.
+func withoutSelf(cs []baseline.Change) []baseline.Change {
+	self, err := os.Executable()
+	if err != nil {
+		return cs
+	}
+	out := cs[:0]
+	for _, c := range cs {
+		if c.Process != nil && c.Process.Exe == self {
+			continue
+		}
+		if c.Listener != nil && c.Listener.Exe == self {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// Find returns a finding from the latest report by id.
+func (g *Guard) Find(id string) (detect.Finding, error) {
+	r, err := g.Dir.LoadReport()
+	if err != nil {
+		return detect.Finding{}, fmt.Errorf("no scan yet: %w", err)
+	}
+	for _, f := range r.Findings {
+		if f.ID == id {
+			return f, nil
+		}
+	}
+	return detect.Finding{}, fmt.Errorf("no finding %s in the latest scan", id)
+}
+
+// Act carries out an action on a finding and removes it from the report.
+func (g *Guard) Act(id string, action detect.Action) (string, error) {
+	f, err := g.Find(id)
+	if err != nil {
+		return "", err
+	}
+	allowed := false
+	for _, a := range f.Actions {
+		allowed = allowed || a == action
+	}
+	if !allowed {
+		return "", fmt.Errorf("%s is not offered for this finding", action)
+	}
+	b, err := baseline.Load(g.Dir.Baseline())
+	if err != nil {
+		return "", err
+	}
+	vault := respond.Vault{Dir: g.Dir.Vault()}
+	var msg string
+	confirmedBad := false
+	switch action {
+	case detect.Trust:
+		b.Trust(f.Change)
+		msg = "Trusted. Mamochi will treat this as normal from now on."
+	case detect.Kill:
+		if err := respond.Kill(f.PID, f.Path); err != nil {
+			return "", err
+		}
+		msg = fmt.Sprintf("Stopped process %d.", f.PID)
+		confirmedBad = true
+	case detect.Quarantine:
+		rec, err := vault.Quarantine(f.Path, f.Title, string(f.Change.Kind))
+		if err != nil {
+			return "", err
+		}
+		msg = "Quarantined. Restore with: mamochi restore " + rec.ID
+		confirmedBad = true
+	case detect.Disable:
+		a := f.Change.Autorun
+		if a == nil {
+			return "", fmt.Errorf("finding has no startup entry")
+		}
+		rec, err := vault.Disable(a.Source, a.Name)
+		if err != nil {
+			return "", err
+		}
+		b.Trust(f.Change) // the entry is gone; do not report the removal
+		delete(b.Autoruns, f.Change.Key)
+		msg = "Startup entry disabled. Restore with: mamochi restore " + rec.ID
+		confirmedBad = true
+	default:
+		return "", fmt.Errorf("%s needs a person: open %s and check it", action, f.Path)
+	}
+	if err := b.Save(g.Dir.Baseline()); err != nil {
+		return "", err
+	}
+	if confirmedBad && f.SHA256 != "" && g.Config.HubURL != "" {
+		if err := g.Intel.Push([]collective.Sighting{{SHA256: f.SHA256, Verdict: collective.Malicious, Kind: string(f.Change.Kind)}}); err == nil {
+			msg += " Reported to the collective."
+		}
+	}
+	r, _ := g.Dir.LoadReport()
+	keep := r.Findings[:0]
+	for _, x := range r.Findings {
+		if x.ID != id {
+			keep = append(keep, x)
+		}
+	}
+	r.Findings = keep
+	return msg, g.Dir.SaveReport(r)
+}
+
+// Share sends sightings of new hashes to the collective, if enabled.
+func (g *Guard) Share(r state.Report) error {
+	if !g.Config.ShareSightings || g.Config.HubURL == "" {
+		return nil
+	}
+	var s []collective.Sighting
+	for _, f := range r.Findings {
+		if f.SHA256 != "" {
+			s = append(s, collective.Sighting{SHA256: f.SHA256, Verdict: collective.Seen, Kind: string(f.Change.Kind)})
+		}
+	}
+	return g.Intel.Push(s)
+}
+
+// Mood is how the Mochi feels about its host.
+type Mood struct {
+	Face  string `json:"face"`
+	State string `json:"state"`
+	Line  string `json:"line"`
+	Level int    `json:"level"`
+}
+
+// MoodOf describes a report as the Mochi would.
+func MoodOf(r state.Report) Mood {
+	m := Mood{Level: 1 + r.Scans/50}
+	top := detect.Info
+	for _, f := range r.Findings {
+		if f.Severity > top {
+			top = f.Severity
+		}
+	}
+	switch {
+	case r.Learning:
+		m.Face, m.State, m.Line = "(=^･ω･^=)", "learning", "Getting to know this device. I will speak up once I know what normal looks like."
+	case len(r.Findings) == 0:
+		m.Face, m.State, m.Line = "(=^‿^=)", "calm", "All quiet. Nothing new since my last look."
+	case top >= detect.High:
+		m.Face, m.State, m.Line = "(=`ω´=)", "fighting", fmt.Sprintf("I found %d thing(s) that need you now.", count(r.Findings, detect.High))
+	case top == detect.Medium:
+		m.Face, m.State, m.Line = "(=･ω･=)?", "alert", "Something changed. Please take a look."
+	default:
+		m.Face, m.State, m.Line = "(=^･^=)", "curious", "A few new things showed up. Nothing worrying."
+	}
+	return m
+}
+
+func count(fs []detect.Finding, min detect.Severity) int {
+	n := 0
+	for _, f := range fs {
+		if f.Severity >= min {
+			n++
+		}
+	}
+	return n
+}
+
+// Since formats how long ago t was.
+func Since(t time.Time) string {
+	d := time.Since(t).Round(time.Second)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds ago", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	default:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	}
+}
