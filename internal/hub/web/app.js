@@ -266,7 +266,7 @@
       box.hidden = false;
       $('goInstall').hidden = true;
       const mine = /Win/.test(navigator.platform) ? 'windows' : /Mac/.test(navigator.platform) ? 'darwin' : /Linux/.test(navigator.platform) ? 'linux' : '';
-      for (const a of box.children) if (mine && a.href.includes(mine)) a.classList.add('mine');
+      const first = [...box.children].find((a) => mine && a.href.includes(mine)); if (first) first.classList.add('mine');
     } catch (e) { /* optional */ }
   }
 
