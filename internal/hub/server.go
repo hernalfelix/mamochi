@@ -23,6 +23,8 @@ type Server struct {
 	// TrustCountryHeader uses Cloudflare's CF-IPCountry header for the
 	// device country. Only enable it behind Cloudflare.
 	TrustCountryHeader bool
+	// Downloads is a folder of agent builds served at /download/.
+	Downloads string
 
 	statsMu  sync.Mutex
 	statsAt  time.Time
@@ -41,6 +43,9 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	site, _ := fs.Sub(webFS, "web")
 	mux.Handle("GET /", http.FileServerFS(site))
+	if s.Downloads != "" {
+		mux.Handle("GET /download/", http.StripPrefix("/download/", http.FileServer(http.Dir(s.Downloads))))
+	}
 
 	mux.HandleFunc("GET /v1/feed", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.Store.Hashes.Feed(time.Now()))

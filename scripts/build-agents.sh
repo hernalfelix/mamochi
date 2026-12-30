@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Builds the Mamochi agent for every supported platform into OUTDIR and
+# writes OUTDIR/index.json for the hub's download buttons.
+#
+#   scripts/build-agents.sh OUTDIR [HUB_URL]
+#
+# HUB_URL becomes the agent's default hub, so users only need to run
+# "mamochi" and "mamochi link".
+set -euo pipefail
+out=${1:?usage: build-agents.sh OUTDIR [HUB_URL]}
+hub=${2:-}
+version=$(git describe --tags --always 2>/dev/null || echo dev)
+mkdir -p "$out"
+
+targets=(
+  "windows amd64 Windows .exe"
+  "windows arm64 Windows_ARM .exe"
+  "darwin arm64 macOS_Apple_Silicon "
+  "darwin amd64 macOS_Intel "
+  "linux amd64 Linux "
+  "linux arm64 Linux_ARM "
+)
+
+json="["
+for t in "${targets[@]}"; do
+  read -r os arch label ext <<<"$t"
+  file="mamochi-$os-$arch$ext"
+  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+    -ldflags "-s -w -X main.defaultHub=$hub -X main.version=$version" \
+    -o "$out/$file" ./cmd/mamochi
+  size=$(du -m "$out/$file" | cut -f1)
+  [[ $json == "[" ]] || json+=","
+  json+="{\"file\":\"$file\",\"os\":\"$os\",\"arch\":\"$arch\",\"label\":\"${label//_/ }\",\"size\":\"${size} MB\"}"
+done
+json+="]"
+printf '%s\n' "$json" >"$out/index.json"
+(cd "$out" && sha256sum mamochi-* >SHA256SUMS)
+echo "built ${#targets[@]} agents into $out"

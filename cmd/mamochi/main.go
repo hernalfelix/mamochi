@@ -50,9 +50,15 @@ State folder: %s (set MAMOCHI_HOME to change)
 
 func main() {
 	dir := state.Default()
-	if len(os.Args) < 2 {
+	if len(os.Args) >= 2 && (os.Args[1] == "help" || os.Args[1] == "-h" || os.Args[1] == "--help") {
 		fmt.Printf(usage, version, dir)
 		return
+	}
+	if len(os.Args) < 2 {
+		// Started without a command, for example by double-clicking:
+		// start watching right away.
+		os.Args = append(os.Args, "watch")
+		fmt.Printf("Mamochi %s. Run \"mamochi help\" for all commands.\n", version)
 	}
 	g, err := guard.Open(dir)
 	if err != nil {

@@ -22,6 +22,7 @@ func main() {
 	swarm := flag.Int("swarm", 5, "distinct devices that make a new hash a possible swarm")
 	tokenEnv := flag.String("token-env", "MAMOCHI_BOT_TOKEN", "environment variable holding the Telegram bot token")
 	site := flag.String("site", "", "public URL of the threat map, linked from the bot")
+	downloads := flag.String("downloads", "", "folder of agent builds to serve at /download/")
 	cf := flag.Bool("cloudflare", false, "trust Cloudflare's CF-IPCountry header for device countries")
 	flag.Parse()
 
@@ -30,7 +31,7 @@ func main() {
 		log.Fatal(err)
 	}
 	store.Hashes.Threshold, store.Hashes.SwarmDevices = *threshold, *swarm
-	srv := &hub.Server{Store: store, TrustCountryHeader: *cf}
+	srv := &hub.Server{Store: store, TrustCountryHeader: *cf, Downloads: *downloads}
 
 	stop := make(chan struct{})
 	if token := os.Getenv(*tokenEnv); token != "" {

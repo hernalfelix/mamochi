@@ -133,7 +133,7 @@
   }
 
   // ---------- feed ----------
-  let feedKey = '';
+  let feedKey = null;
   function feed(s) {
     const items = (s.recent || []).slice(0, 40);
     const key = items.map((e) => e.at + e.label).join('|');
@@ -255,7 +255,22 @@
     } catch (e) { /* optional */ }
   }
 
-  loadMap(); refresh(); bot();
+  async function downloads() {
+    try {
+      const r = await fetch('download/index.json', { cache: 'no-store' });
+      if (!r.ok) return;
+      const list = await r.json();
+      if (!list.length) return;
+      const box = $('downloads');
+      box.replaceChildren(...list.map((d) => { const a = el('a', 'dl', d.label); a.href = 'download/' + encodeURIComponent(d.file); a.setAttribute('download', ''); const s = el('small', null, d.size); a.append(s); return a; }));
+      box.hidden = false;
+      $('goInstall').hidden = true;
+      const mine = /Win/.test(navigator.platform) ? 'windows' : /Mac/.test(navigator.platform) ? 'darwin' : /Linux/.test(navigator.platform) ? 'linux' : '';
+      for (const a of box.children) if (mine && a.href.includes(mine)) a.classList.add('mine');
+    } catch (e) { /* optional */ }
+  }
+
+  loadMap(); refresh(); bot(); downloads();
   setInterval(refresh, 5000);
   setInterval(live, 1000);
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => stats && daily(stats), 150); });
