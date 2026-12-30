@@ -68,17 +68,42 @@ type Finding struct {
 	Change   baseline.Change `json:"change"`
 }
 
-// Intel answers whether a file hash is known to be bad, for example from the
-// collective. Implementations must be safe for concurrent reads.
+// Verdict is what threat intelligence knows about a file or address.
+type Verdict struct {
+	Source   string   `json:"source"`   // "collective" or the intel source name
+	Detail   string   `json:"detail"`   // malware family, threat type
+	Severity Severity `json:"severity"` // how bad a match is
+	Reports  int      `json:"reports"`  // collective: devices that confirmed it
+}
+
+// Intel answers whether a file hash or an internet address is known to be
+// bad, from the collective and from trusted intel sources. Implementations
+// must be safe for concurrent reads.
 type Intel interface {
-	Verdict(sha256 string) (bad bool, reports int)
+	Hash(sha256 string) (Verdict, bool)
+	IP(ip string) (Verdict, bool)
 }
 
 // NoIntel knows nothing.
 type NoIntel struct{}
 
-// Verdict implements Intel.
-func (NoIntel) Verdict(string) (bool, int) { return false, 0 }
+// Hash implements Intel.
+func (NoIntel) Hash(string) (Verdict, bool) { return Verdict{}, false }
+
+// IP implements Intel.
+func (NoIntel) IP(string) (Verdict, bool) { return Verdict{}, false }
+
+// HashWhy explains a hash verdict.
+func HashWhy(v Verdict) string {
+	if v.Source == "collective" {
+		return "The collective has confirmed this file as malicious (" + itoa(v.Reports) + " independent Mamochis)."
+	}
+	d := v.Detail
+	if d == "" {
+		d = "malware"
+	}
+	return "Known " + d + " according to " + v.Source + "."
+}
 
 var (
 	doubleExt = regexp.MustCompile(`\.(pdf|docx?|xlsx?|pptx?|txt|jpe?g|png|gif|mp4|mp3|zip|rar)[ ._-]*\.(exe|scr|bat|cmd|com|js|vbs|ps1|lnk|hta|msi|jar|app|command|sh)$`)
@@ -113,8 +138,8 @@ func analyze(c baseline.Change, intel Intel) Finding {
 			return
 		}
 		f.SHA256 = h
-		if bad, n := intel.Verdict(h); bad {
-			raise(Critical, "The collective has flagged this file as malicious ("+itoa(n)+" Mamochi reports).")
+		if v, bad := intel.Hash(h); bad {
+			raise(Critical, HashWhy(v))
 		}
 	}
 
@@ -178,6 +203,9 @@ func analyze(c baseline.Change, intel Intel) Finding {
 	case baseline.NewAutorun, baseline.ChangedAutorun:
 		a := c.Autorun
 		f.Path = a.Source
+		if handled := analyzeSpecialAutorun(&f, c, raise); handled {
+			break
+		}
 		f.Title = "New startup entry: " + a.Name
 		raise(Medium, "Something set itself up to start automatically ("+a.Kind+"). This is how most malware survives a restart.")
 		if c.Kind == baseline.ChangedAutorun {
@@ -190,13 +218,28 @@ func analyze(c baseline.Change, intel Intel) Finding {
 			raise(High, "Its command uses a pattern often used to download or hide code.")
 		}
 		f.Actions = []Action{Trust, Disable}
-	case baseline.ChangedFile:
+	case baseline.ChangedFile, baseline.NewFile, baseline.DeletedFile:
 		file := c.File
 		f.Path = file.Path
-		f.Title = "Protected file changed: " + file.Path
 		sev, why := fileRisk(file.Path)
-		raise(sev, why)
-		f.Actions = []Action{Trust, Review}
+		switch c.Kind {
+		case baseline.ChangedFile:
+			f.Title = "Protected file changed: " + file.Path
+			raise(sev, why)
+			f.Actions = []Action{Trust, Review}
+		case baseline.NewFile:
+			f.Title = "New file in a protected place: " + file.Path
+			raise(sev, why)
+			checkHash(file.SHA256)
+			f.Actions = []Action{Trust, Quarantine}
+		default:
+			f.Title = "Protected file deleted: " + file.Path
+			if sev > Medium {
+				sev = Medium
+			}
+			raise(sev, "A file Mamochi was protecting is gone. Ransomware and cleanup scripts delete files; so do normal updates.")
+			f.Actions = []Action{Trust, Review}
+		}
 	case baseline.NewAIEgress:
 		e := c.Egress
 		f.PID, f.Path = e.PID, e.Exe
@@ -225,6 +268,9 @@ func analyze(c baseline.Change, intel Intel) Finding {
 	return f
 }
 
+// Raise is how analyzers add a reason and lift the severity.
+type Raise func(Severity, string)
+
 func fileRisk(path string) (Severity, string) {
 	p := strings.ToLower(normalize(path))
 	switch {
@@ -236,8 +282,12 @@ func fileRisk(path string) (Severity, string) {
 		return High, "This file controls accounts and admin rights."
 	case strings.HasSuffix(p, "/hosts"):
 		return Medium, "This file can redirect websites, for example sending a bank domain to another server."
-	default:
+	case strings.HasSuffix(p, "rc"), strings.HasSuffix(p, "/.profile"), strings.HasSuffix(p, "profile.ps1"):
 		return Medium, "A shell startup file changed. Code added here runs every time a terminal opens."
+	case strings.HasSuffix(p, ".json") && (strings.Contains(p, "claude") || strings.Contains(p, "cursor") || strings.Contains(p, "mcp")):
+		return Medium, "An AI assistant's tool configuration changed. Added tools can read files or run commands when the assistant uses them."
+	default:
+		return Medium, "A file in a folder you asked Mamochi to protect changed."
 	}
 }
 

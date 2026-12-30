@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,9 @@ type Process struct {
 	SHA256  string `json:"sha256,omitempty"`
 	User    string `json:"user,omitempty"`
 	Cmdline string `json:"cmdline,omitempty"`
+	// Sensitive lists credential or wallet files the process holds open
+	// (Linux only for now).
+	Sensitive []string `json:"sensitive,omitempty"`
 }
 
 // Listener is a socket accepting connections.
@@ -57,6 +61,8 @@ type File struct {
 	SHA256 string    `json:"sha256"`
 	Size   int64     `json:"size"`
 	MTime  time.Time `json:"mtime"`
+	// Origin is the web address a download came from, when known.
+	Origin string `json:"origin,omitempty"`
 }
 
 // Snapshot is everything observed in one scan.
@@ -67,6 +73,7 @@ type Snapshot struct {
 	Processes []Process  `json:"processes"`
 	Listeners []Listener `json:"listeners"`
 	AIEgress  []Egress   `json:"aiEgress"`
+	Conns     []Conn     `json:"conns,omitempty"`
 	Autoruns  []Autorun  `json:"autoruns"`
 	Files     []File     `json:"files"`
 	Downloads []File     `json:"downloads"`
@@ -86,6 +93,50 @@ type Options struct {
 	SkipAIEgress bool
 	// MaxHashBytes caps how much of a file is hashed (0 = 64 MiB).
 	MaxHashBytes int64
+	// ProtectedDirs are folders whose files are all watched for changes,
+	// new files and deletions (file integrity monitoring).
+	ProtectedDirs []string
+	// SkipExtras disables the browser extension, AI tool and AI model sensors.
+	SkipExtras bool
+	// SkipOpenFiles disables the credential file access check.
+	SkipOpenFiles bool
+}
+
+// MaxProtectedFiles caps how many files one protected folder contributes.
+const MaxProtectedFiles = 20000
+
+// hashCache remembers file hashes between scans by path, size and mtime,
+// so watching big folders does not re-read unchanged files.
+var hashCache = struct {
+	sync.Mutex
+	m map[string]cachedHash
+}{m: map[string]cachedHash{}}
+
+type cachedHash struct {
+	size  int64
+	mtime time.Time
+	sum   string
+}
+
+// HashCached hashes a file unless it is unchanged since the last call.
+func HashCached(path string, st os.FileInfo, limit int64) string {
+	hashCache.Lock()
+	c, ok := hashCache.m[path]
+	hashCache.Unlock()
+	if ok && c.size == st.Size() && c.mtime.Equal(st.ModTime()) {
+		return c.sum
+	}
+	sum, err := HashFile(path, limit)
+	if err != nil {
+		return ""
+	}
+	hashCache.Lock()
+	if len(hashCache.m) > 200000 {
+		hashCache.m = map[string]cachedHash{}
+	}
+	hashCache.m[path] = cachedHash{st.Size(), st.ModTime(), sum}
+	hashCache.Unlock()
+	return sum
 }
 
 // DefaultOptions returns the watch list for this OS.
@@ -106,14 +157,12 @@ func Collect(opts Options) Snapshot {
 	if limit <= 0 {
 		limit = 64 << 20
 	}
-	hashes := map[string]string{}
 	hashOnce := func(path string) string {
-		if h, ok := hashes[path]; ok {
-			return h
+		st, err := os.Stat(path)
+		if err != nil || st.IsDir() {
+			return ""
 		}
-		h, _ := HashFile(path, limit)
-		hashes[path] = h
-		return h
+		return HashCached(path, st, limit)
 	}
 
 	procs, err := processes()
@@ -132,6 +181,15 @@ func Collect(opts Options) Snapshot {
 	for i := range procs {
 		procs[i].Parent = byPID[procs[i].PPID]
 	}
+	if !opts.SkipOpenFiles {
+		for pid, files := range sensitiveOpen(procs, 2*time.Second) {
+			for i := range procs {
+				if procs[i].PID == pid {
+					procs[i].Sensitive = files
+				}
+			}
+		}
+	}
 	s.Processes = procs
 
 	conns, err := connections()
@@ -139,19 +197,54 @@ func Collect(opts Options) Snapshot {
 		s.Errors = append(s.Errors, "network: "+err.Error())
 	}
 	s.Listeners = listenersFrom(conns)
+	s.Conns = publicConns(conns)
 	if !opts.SkipAIEgress {
 		s.AIEgress = aiEgress(conns, ResolveAIServices(opts.AIServices))
 	}
 	if s.Autoruns, err = autoruns(); err != nil {
 		s.Errors = append(s.Errors, "autoruns: "+err.Error())
 	}
+	if !opts.SkipExtras {
+		home, _ := os.UserHomeDir()
+		s.Autoruns = append(s.Autoruns, aiTools(home)...)
+		s.Autoruns = append(s.Autoruns, extensions(home)...)
+		s.Autoruns = append(s.Autoruns, aiModels(home)...)
+	}
+	seenFile := map[string]bool{}
 	for _, p := range opts.WatchedFiles {
-		if f, ok := statFile(p, hashOnce); ok {
+		if f, ok := statFile(p, hashOnce); ok && !seenFile[f.Path] {
+			seenFile[f.Path] = true
 			s.Files = append(s.Files, f)
+		}
+	}
+	for _, dir := range opts.ProtectedDirs {
+		n := 0
+		_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+			if err != nil || n >= MaxProtectedFiles {
+				if d != nil && d.IsDir() && err != nil {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.IsDir() || d.Type()&os.ModeSymlink != 0 || seenFile[path] {
+				return nil
+			}
+			if f, ok := statFile(path, hashOnce); ok {
+				seenFile[path] = true
+				s.Files = append(s.Files, f)
+				n++
+			}
+			return nil
+		})
+		if n >= MaxProtectedFiles {
+			s.Errors = append(s.Errors, "protected folder "+dir+" has more than 20000 files; only the first 20000 are watched")
 		}
 	}
 	for _, dir := range opts.DownloadDirs {
 		s.Downloads = append(s.Downloads, downloads(dir, hashOnce)...)
+	}
+	for i := range s.Downloads {
+		s.Downloads[i].Origin = DownloadOrigin(s.Downloads[i].Path)
 	}
 	sortSnapshot(&s)
 	return s

@@ -36,18 +36,24 @@ func Open(dir state.Dir) (*Guard, error) {
 	if err != nil {
 		return nil, err
 	}
+	opts := sensor.DefaultOptions()
+	opts.WatchedFiles = append(opts.WatchedFiles, sensor.AIConfigFiles()...)
+	opts.ProtectedDirs = cfg.ProtectedDirs
+	client := collective.NewClient(cfg.HubURL, key, dir.Feed())
+	client.LoadIntel(dir.Intel())
 	return &Guard{
 		Dir:     dir,
 		Config:  cfg,
-		Intel:   collective.NewClient(cfg.HubURL, key, dir.Feed()),
-		Options: sensor.DefaultOptions(),
+		Intel:   client,
+		Options: opts,
 		Collect: sensor.Collect,
 	}, nil
 }
 
 // Scan runs one scan. During the learning phase it records what is normal
-// and reports nothing. Afterwards it reports changes; new watched files are
-// learned without hiding later edits to them.
+// and reports nothing. Afterwards it reports what changed, what is
+// dangerous right now (known-bad connections, AI agents running shells,
+// credential theft, miners) and files the antivirus flagged.
 func (g *Guard) Scan() (state.Report, error) {
 	b, err := baseline.Load(g.Dir.Baseline())
 	if err != nil {
@@ -68,9 +74,15 @@ func (g *Guard) Scan() (state.Report, error) {
 		r.Learning = b.Learning()
 	} else {
 		r.Findings = detect.Analyze(withoutSelf(b.Diff(snap)), g.Intel)
-		b.LearnFiles(snap)
+		g.enrich(r.Findings)
+		r.Findings = append(r.Findings, detect.Behavior(snap, g.Intel, b.Trusted)...)
+		r.Findings = append(r.Findings, g.malwareFindings(b)...)
+		sortFindings(r.Findings)
 		b.Scans++
 	}
+	r.Watched["indicators"] = g.Intel.IntelSize()
+	r.Watched["protectedDirs"] = len(g.Options.ProtectedDirs)
+	r.Watched["conns"] = len(snap.Conns)
 	r.Scans = b.Scans
 	if err := b.Save(g.Dir.Baseline()); err != nil {
 		return r, err
@@ -100,6 +112,9 @@ func withoutSelf(cs []baseline.Change) []baseline.Change {
 
 // Find returns a finding from the latest report by id.
 func (g *Guard) Find(id string) (detect.Finding, error) {
+	if f, ok := g.loadMalware()[id]; ok {
+		return f, nil
+	}
 	r, err := g.Dir.LoadReport()
 	if err != nil {
 		return detect.Finding{}, fmt.Errorf("no scan yet: %w", err)
@@ -134,7 +149,12 @@ func (g *Guard) Act(id string, action detect.Action) (string, error) {
 	confirmedBad := false
 	switch action {
 	case detect.Trust:
-		b.Trust(f.Change)
+		if isSnapshotKind(f.Change.Kind) {
+			b.TrustID(f.ID, f.Title)
+			g.forgetMalware(f.ID)
+		} else {
+			b.Trust(f.Change)
+		}
 		msg = "Trusted. Mamochi will treat this as normal from now on."
 	case detect.Kill:
 		if err := respond.Kill(f.PID, f.Path); err != nil {
@@ -149,6 +169,11 @@ func (g *Guard) Act(id string, action detect.Action) (string, error) {
 		}
 		msg = "Quarantined. Restore with: mamochi restore " + rec.ID
 		confirmedBad = true
+		g.forgetMalware(f.ID)
+		if f.Change.Kind == baseline.NewDownload || f.Change.Kind == baseline.NewFile {
+			b.Trust(f.Change) // gone from disk; nothing left to report
+			delete(b.Files, f.Change.Key)
+		}
 	case detect.Disable:
 		a := f.Change.Autorun
 		if a == nil {
@@ -173,7 +198,10 @@ func (g *Guard) Act(id string, action detect.Action) (string, error) {
 			msg += " Reported to the collective."
 		}
 	}
-	r, _ := g.Dir.LoadReport()
+	r, err := g.Dir.LoadReport()
+	if err != nil {
+		return msg, nil
+	}
 	keep := r.Findings[:0]
 	for _, x := range r.Findings {
 		if x.ID != id {

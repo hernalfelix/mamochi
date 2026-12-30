@@ -25,6 +25,8 @@ type Bot struct {
 	Username string
 	// Site is the public threat map, shown in /stats.
 	Site string
+	// Lookup answers /check.
+	Lookup func(string) LookupResult
 }
 
 // NewBot checks the token and learns the bot's username.
@@ -43,6 +45,7 @@ func NewBot(token string, store *Store) (*Bot, error) {
 		{"command": "status", "description": "How your Mochis are doing"},
 		{"command": "findings", "description": "Open findings with actions"},
 		{"command": "stats", "description": "Collective statistics"},
+		{"command": "check", "description": "Check a link, wallet address, IP or file hash"},
 		{"command": "unlink", "description": "Unlink a device"},
 		{"command": "help", "description": "How Mamochi works"},
 	}}, nil)
@@ -202,7 +205,7 @@ To connect your computer:
 
 Then I will tell you here when something needs you, with buttons to act on it.
 
-/devices · /status · /findings · /stats · /unlink`
+/devices · /status · /findings · /stats · /check · /unlink`
 
 // Handle processes one update.
 func (b *Bot) Handle(u update) {
@@ -247,7 +250,30 @@ func (b *Bot) Handle(u update) {
 		b.stats(chat)
 	case "/unlink":
 		b.unlink(chat, arg)
+	case "/check":
+		b.check(chat, arg)
 	}
+}
+
+func (b *Bot) check(chat int64, q string) {
+	if b.Lookup == nil {
+		return
+	}
+	if q == "" {
+		b.Send(chat, "Send /check followed by a link, domain, wallet address, IP address or file hash (sha256).", nil)
+		return
+	}
+	r := b.Lookup(q)
+	if !r.Bad {
+		b.Send(chat, "✅ Not on any of the lists Mamochi follows ("+r.Kind+").\nThat is not a guarantee it is safe: new scam sites appear every hour. If something feels off, do not connect your wallet.", nil)
+		return
+	}
+	msg := "🚨 Known threat (" + r.Kind + ")\n"
+	for _, m := range r.Matches {
+		msg += "\n• " + m.Detail + " — " + m.Source
+	}
+	msg += "\n\nDo not open it, connect a wallet, or send funds."
+	b.Send(chat, msg, nil)
 }
 
 func (b *Bot) link(chat int64, code string) {

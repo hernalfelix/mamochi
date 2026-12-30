@@ -61,3 +61,36 @@ type LinkReply struct {
 	Bot     string    `json:"bot"`
 	Expires time.Time `json:"expires"`
 }
+
+// IntelFeed is the part of the trusted threat intel that devices check
+// locally: bad internet addresses, bad networks and malware hashes.
+type IntelFeed struct {
+	Generated time.Time     `json:"generated"`
+	Sources   []IntelSource `json:"sources"`
+}
+
+// IntelSource is one list from one provider.
+type IntelSource struct {
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
+	Kind     string     `json:"kind"`     // ip, cidr, hash
+	Detail   string     `json:"detail"`   // what a match means, e.g. "botnet command server"
+	Severity string     `json:"severity"` // low, medium, high, critical
+	Items    []string   `json:"items,omitempty"`
+	Hashes   []HashItem `json:"hashes,omitempty"`
+}
+
+// HashItem is a malware hash with its family name.
+type HashItem struct {
+	SHA256 string `json:"sha256"`
+	Family string `json:"family,omitempty"`
+}
+
+// DomainMatch is returned by the privacy-preserving domain check: the
+// device sends only the first characters of the domain's hash and compares
+// full hashes itself.
+type DomainMatch struct {
+	Hash   string `json:"hash"`
+	Source string `json:"source"`
+	Detail string `json:"detail"`
+}

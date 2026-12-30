@@ -1,17 +1,19 @@
 <p align="center"><img src="docs/mamochi.svg" width="160" alt="Mamochi"></p>
 
 <h1 align="center">Mamochi</h1>
-<p align="center"><b>A small guardian for your computer that learns from every other one.</b></p>
+<p align="center"><b>The decentralized AI guardian. One immune system, run by everyone it protects.</b></p>
 
 Attacks are getting faster because more of them are run by AI agents and
-uncensored models. A single machine on its own cannot keep up with that.
-Mamochi is a lightweight endpoint guardian: it learns what is normal on your
-device, flags what changes, explains it in plain words, and shares what it
-learns with every other Mamochi.
+uncensored models. No single machine, and no single vendor, can keep up
+with that alone. Mamochi runs on your own computer, learns what is normal
+there, flags what changes, explains it in plain words, and shares what it
+catches with every other Mamochi. Every device that joins makes all the
+others stronger.
 
-It watches for classic threats and for the new kind: AI agents and model
-runtimes that start on their own, browsers being remote-controlled, and
-programs quietly talking to AI APIs.
+It covers classic threats (malware, stealers, miners, ransomware, phishing)
+and the new kind: AI agents that open shells, rogue MCP tools, uncensored
+local models, remote-controlled browsers, fake wallet extensions and
+drainers.
 
 ![Dashboard](docs/dashboard.png)
 
@@ -26,7 +28,35 @@ programs quietly talking to AI APIs.
 | Open ports | new listeners, model servers open to the network (for example Ollama on `0.0.0.0:11434`) |
 | Startup | new autostart entries, services, cron jobs, Run keys, LaunchAgents, especially ones that `curl \| bash` or use encoded PowerShell |
 | Protected files | hosts file, SSH `authorized_keys`, sudoers, `ld.so.preload`, shell startup files |
-| Downloads | new executables, double extensions like `invoice.pdf.exe`, files the collective flagged |
+| Downloads | new executables, double extensions like `invoice.pdf.exe`, files the collective flagged, downloads that came from known phishing sites |
+| AI tools | MCP servers added to Claude, Cursor, Windsurf, VS Code or Zed, especially ones that run shell commands, fetch scripts or point at raw IPs; uncensored and large local models |
+| Browser extensions | fake MetaMask, Phantom, Coinbase, Trust or Rabby wallets, sideloaded extensions, extensions with debugger, clipboard, proxy or all-sites access |
+| Behaviour | AI agents spawning shells, bursts of shell commands, programs reading browser passwords, SSH keys or wallet vaults, reverse shells, crypto miners |
+| Network | connections to botnet command servers, hijacked networks and known attackers from trusted intel feeds |
+| File integrity | every file in folders you protect (`mamochi protect FOLDER`): changes, new files and deletions |
+
+### Antivirus
+
+`mamochi scan-files` checks your downloads, desktop, temp and startup
+folders (or any path you give it) against the collective, the trusted
+intel feeds and built-in signatures: EICAR, XMRig miners, browser and
+wallet stealers, Discord and Telegram token grabbers, crypto clippers,
+drainer kits, reverse shells, PowerShell download cradles, PHP web shells,
+malicious shortcuts, ransom notes, scripts that let an LLM run commands in
+a loop, and prompt injection aimed at AI assistants. New downloads and new
+programs are scanned automatically while Mamochi watches.
+
+### Trusted intel
+
+The hub pulls free public feeds and refreshes them around the clock:
+abuse.ch Feodo Tracker, Spamhaus DROP, Emerging Threats, CINS Army, IPsum,
+blocklist.de, ScamSniffer (scam sites and drainer addresses),
+Phishing.Database and the CISA Known Exploited Vulnerabilities catalog.
+MalwareBazaar and ThreatFox are added when the hub has an abuse.ch
+Auth-Key (`ABUSECH_AUTH_KEY`). Address and hash lists are downloaded to
+every device and checked locally. Domains stay on the hub and are checked
+by the first hex characters of their hash, so the hub never learns which
+site a device looked up. `mamochi check LINK|IP|WALLET|FILE` asks on demand.
 
 Nothing is reported during the first three scans while Mamochi learns the
 device. After that it only speaks up about changes.
@@ -60,8 +90,9 @@ Send `/link CODE` to the bot (or tap the link `mamochi link` prints). From
 then on alerts arrive in that chat with buttons to trust, stop, quarantine
 or disable, and the action runs on your computer within seconds. The agent
 only makes outgoing connections, so nothing needs to be opened on your
-network. `/devices`, `/status`, `/findings` and `/stats` work any time, and
-one chat can watch several computers.
+network. `/devices`, `/status`, `/findings` and `/stats` work any time,
+`/check` tells you if a link, wallet address, IP or hash is known to be
+malicious, and one chat can watch several computers.
 
 Only a linked chat sees a device's details (host name, titles, paths). The
 hub's public statistics only count the kind of threat, its severity and the
@@ -72,10 +103,12 @@ never stored. `mamochi offline` disconnects from the hub entirely.
 
 The hub serves a live public page: protected devices by country,
 detections as they happen, what Mamochis catch, and the shared threat
-feed with its root hash. Run your own with:
+feed with its root hash, the trusted intel sources, actively exploited
+vulnerabilities and a "check anything" box. Run your own with:
 
 ```sh
-MAMOCHI_BOT_TOKEN=... mamochi-hub -addr 127.0.0.1:7314 -data /var/lib/mamochi/hub.json -cloudflare
+MAMOCHI_BOT_TOKEN=... mamochi-hub -addr 127.0.0.1:7314 -data /var/lib/mamochi/hub.json \
+  -intel-dir /var/lib/mamochi/intel -cloudflare
 ```
 
 ## Install and run
@@ -85,8 +118,12 @@ Requires Go 1.26 or newer.
 ```sh
 go install github.com/hernalfelix/mamochi/cmd/mamochi@latest
 
+mamochi               # start watching (or double-click the download)
 mamochi scan          # look once
-mamochi watch         # keep watching
+mamochi scan-files    # full antivirus scan
+mamochi protect DIR   # file integrity for a folder
+mamochi check THING   # is this link, wallet, IP or file known bad?
+mamochi install       # start at every login (no admin needed)
 mamochi dashboard     # local page on 127.0.0.1
 ```
 
@@ -107,8 +144,9 @@ services) see more when run with admin rights; Mamochi works without them.
 ## Status
 
 Early and moving fast. Detection rules are heuristics and will produce some
-noise on busy machines; `trust` teaches Mamochi what is normal for you. It
-does not replace a full antivirus yet and has not been audited.
+noise on busy machines; `trust` teaches Mamochi what is normal for you. The
+antivirus uses signatures and intel feeds, not a commercial engine, and the
+code has not been audited yet. Run it next to your existing antivirus.
 
 ## Development
 

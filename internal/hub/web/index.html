@@ -3,16 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mamochi · Live Threat Intelligence</title>
-<meta name="description" content="Live map of the Mamochi collective: devices protected, threats and rogue AI agents detected, and the shared threat feed.">
+<title>Mamochi · Decentralized AI Guardian</title>
+<meta name="description" content="Mamochi is a decentralized, collective guardian against rogue AI, malware and crypto drainers. Live threat map, trusted intel and a shared immune system run by its users.">
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="./"><img src="mark.svg" alt="" width="40" height="40"><span>Mamochi</span><em>Threat Intelligence</em></a>
+  <a class="brand" href="./"><img src="mark.svg" alt="" width="40" height="40"><span>Mamochi</span><em>Decentralized AI Guardian</em></a>
   <div class="live"><span class="dot" id="liveDot"></span><span id="liveText">Connecting…</span></div>
   <nav>
+    <a href="#check">Check</a>
+    <a href="#intel">Threat intel</a>
     <a href="#how">How it works</a>
     <a href="https://github.com/hernalfelix/mamochi" rel="noopener">GitHub</a>
     <a class="cta" id="botLink" href="#install" hidden>Open the bot</a>
@@ -20,6 +22,21 @@
 </header>
 
 <main>
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">Decentralized AI guardian · $MOCHI</p>
+      <h1>One immune system,<br>run by everyone it protects.</h1>
+      <p class="lede">Rogue AI agents, infostealers, wallet drainers and malware move faster than any single company. Mamochi runs on your own computer, learns what normal looks like, and shares what it catches with every other Mamochi. No central antivirus vendor. Just people protecting each other.</p>
+      <div class="hero-cta"><a class="btn" href="#install">Protect my computer</a><a class="btn ghost" href="#check">Check a link</a></div>
+    </div>
+    <form class="check" id="check" autocomplete="off">
+      <label for="q"><b>Check anything</b><span>A link, domain, wallet address, IP or file hash (sha256)</span></label>
+      <div class="check-row"><input id="q" name="q" maxlength="500" placeholder="https://claim-airdrop.example or 0x…" spellcheck="false"><button type="submit">Check</button></div>
+      <div class="check-out" id="checkOut" aria-live="polite"></div>
+      <p class="fine" id="checkNote">Checked against the collective and the trusted sources below.</p>
+    </form>
+  </section>
+
   <section class="kpis" id="kpis" aria-label="Key numbers"></section>
 
   <section class="grid-main">
@@ -64,20 +81,52 @@
     </article>
   </section>
 
+  <section class="grid-intel" id="intel">
+    <article class="panel">
+      <div class="panel-head"><div><h2>Trusted intel sources</h2><p class="sub">Public threat feeds every Mamochi uses, refreshed around the clock</p></div><div class="big" id="intelTotal"></div></div>
+      <div class="tbl-wrap"><table class="sources" id="sources"></table></div>
+      <p class="fine">Botnet servers, attacker addresses and malware hashes are downloaded to every device and checked locally. Phishing and scam sites stay on the hub and are checked by hash prefix, so the hub never learns which site you visited.</p>
+    </article>
+    <article class="panel">
+      <div class="panel-head"><div><h2>Exploited right now</h2><p class="sub">Latest vulnerabilities attackers use in the wild (CISA KEV)</p></div><div class="big" id="kevTotal"></div></div>
+      <ol class="kev" id="kev"></ol>
+    </article>
+  </section>
+
+  <section class="grid-3">
+    <article class="panel">
+      <div class="panel-head"><div><h2>Malware families tracked</h2><p class="sub">Command servers by family, from the intel feeds</p></div></div>
+      <div id="families" class="hbars"></div>
+    </article>
+    <article class="panel span-2">
+      <div class="panel-head"><div><h2>What Mamochi defends against</h2><p class="sub">Every Mamochi runs all of these on the device itself</p></div></div>
+      <div class="defends">
+        <div><b>Rogue AI agents</b><p>AI tools that open shells, run commands in bursts, or start on their own. Risky MCP tools in Claude, Cursor and VS Code. Uncensored local models. Scripts that hand your terminal to an LLM.</p></div>
+        <div><b>Wallet drainers</b><p>Fake MetaMask, Phantom and Rabby extensions, clipboard hijackers that swap addresses, drainer pages, and known drainer addresses.</p></div>
+        <div><b>Infostealers</b><p>Programs reading browser passwords, cookies, SSH keys or wallet vaults that have no business there. Token grabbers that post to Discord or Telegram.</p></div>
+        <div><b>Antivirus</b><p>Signature rules for miners, reverse shells, PowerShell cradles, web shells, malicious shortcuts and ransomware notes, plus hundreds of thousands of known-bad indicators.</p></div>
+        <div><b>File integrity</b><p>System files, SSH keys, shell profiles and AI configs are fingerprinted. Protect any folder and Mamochi reports every change, new file and deletion.</p></div>
+        <div><b>Network threats</b><p>Connections to botnet command servers, hijacked networks and known attackers, and downloads that came from phishing sites.</p></div>
+      </div>
+    </article>
+  </section>
+
   <section class="panel how" id="how">
     <h2>How Mamochi works</h2>
     <div class="steps">
-      <div><b>1 · Learns your device</b><p>A small guardian lives on your computer. In three scans it learns what normal looks like: programs, open ports, startup entries, protected files.</p></div>
-      <div><b>2 · Catches what changes</b><p>New persistence, disguised downloads, tampered system files, and the new kind of threat: AI agents, local LLM runtimes and remote-controlled browsers that start on their own.</p></div>
-      <div><b>3 · Learns from everyone</b><p>When enough independent Mamochis confirm a file is malicious, every Mamochi knows it. When the same new file shows up on many devices at once, the collective flags a possible swarm.</p></div>
+      <div><b>1 · Learns your device</b><p>Mamochi runs on your own computer, not in someone's cloud. In three scans it learns what normal looks like: programs, connections, startup entries, extensions, AI tools and protected files.</p></div>
+      <div><b>2 · Catches what changes</b><p>New persistence, disguised downloads, tampered files, credential theft, and the new kind of threat: AI agents running commands, rogue MCP tools and uncensored models. You decide every action from Telegram or the terminal.</p></div>
+      <div><b>3 · Protects everyone</b><p>When enough independent Mamochis confirm a file is malicious, every Mamochi blocks it. When the same new file appears on many devices at once, the collective raises a swarm alert. The more people join, the stronger everyone gets.</p></div>
     </div>
     <div class="install" id="install">
       <div>
         <b>Protect your computer</b>
         <div class="downloads" id="downloads" hidden></div>
         <pre><code><span id="goInstall">go install github.com/hernalfelix/mamochi/cmd/mamochi@latest
-</span>mamochi        # starts watching
-mamochi link   # connect it to Telegram</code></pre>
+</span>mamochi              # starts watching
+mamochi link         # connect it to Telegram
+mamochi scan-files   # full antivirus scan
+mamochi install      # start at every login</code></pre>
       </div>
       <p class="fine">Privacy: this page only ever shows the kind of threat, its severity and a country. The hub never stores IP addresses, file contents or paths. Details of a finding go only to the Telegram chat you linked.</p>
     </div>
@@ -85,7 +134,7 @@ mamochi link   # connect it to Telegram</code></pre>
 </main>
 
 <footer>
-  <span>Mamochi · open source guardian for every device</span>
+  <span>Mamochi · the decentralized AI guardian · open source</span>
   <span>Numbers are live from the hub. Early network: they grow as Mamochis join.</span>
   <span>Map: <a href="https://github.com/VictorCazanave/svg-maps" rel="noopener">svg-maps/world</a>, based on MapSVG, CC BY 4.0</span>
 </footer>

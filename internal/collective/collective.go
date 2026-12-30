@@ -138,6 +138,11 @@ type Client struct {
 
 	mu  sync.RWMutex
 	bad map[string]int
+
+	intel     *intelIndex
+	intelAt   time.Time
+	intelPath string
+	intelETag string
 }
 
 // NewClient loads any cached feed.

@@ -20,17 +20,25 @@ import (
 	"github.com/hernalfelix/mamochi/internal/state"
 )
 
-var version = "0.2.0-dev"
+var version = "0.3.0"
 
 // defaultHub is the hub used when the user has not set one. Release builds
 // set it with -ldflags "-X main.defaultHub=https://...".
 var defaultHub = ""
 
-const usage = `Mamochi %s, a small guardian for your computer.
+const usage = `Mamochi %s, your decentralized guardian against rogue AI and malware.
 
 Usage:
+  mamochi                        start watching (same as: mamochi watch)
   mamochi scan [--json]          look once and report what changed
   mamochi watch                  keep watching; alerts go to Telegram if linked
+  mamochi scan-files [PATH...]   antivirus scan (default: downloads, desktop, temp, startup)
+  mamochi check THING            check a link, domain, IP, wallet address or file
+  mamochi protect FOLDER         watch every file in a folder for changes (file integrity)
+  mamochi unprotect FOLDER       stop protecting a folder
+  mamochi install                start Mamochi automatically when you log in
+  mamochi uninstall              remove the automatic start
+  mamochi intel                  update and show the trusted threat intel
   mamochi link                   connect this computer to your Telegram
   mamochi status                 how your Mochi feels
   mamochi findings               list open findings
@@ -140,6 +148,51 @@ func main() {
 		fmt.Println("Mamochi is offline now. It keeps protecting this computer without any network.")
 	case "collective":
 		collectiveCmd(g, args)
+	case "scan-files", "av":
+		scanFilesCmd(g, args)
+	case "check":
+		checkCmd(g, args)
+	case "protect":
+		if len(args) != 1 {
+			die(fmt.Errorf("usage: mamochi protect FOLDER"))
+		}
+		n, err := g.Protect(args[0])
+		if err != nil {
+			die(err)
+		}
+		fmt.Printf("(=^‿^=) Protecting %d file(s) in %s. Any change, new file or deletion will be reported.\n", n, args[0])
+	case "unprotect":
+		if len(args) != 1 {
+			die(fmt.Errorf("usage: mamochi unprotect FOLDER"))
+		}
+		if err := g.Unprotect(args[0]); err != nil {
+			die(err)
+		}
+		fmt.Println("No longer protecting", args[0])
+	case "protected":
+		if len(g.Config.ProtectedDirs) == 0 {
+			fmt.Println("No protected folders. Add one with: mamochi protect FOLDER")
+		}
+		for _, d := range g.Config.ProtectedDirs {
+			fmt.Println(d)
+		}
+	case "install":
+		exe, err := os.Executable()
+		if err != nil {
+			die(err)
+		}
+		where, err := installAutostart(exe)
+		if err != nil {
+			die(err)
+		}
+		fmt.Printf("(=^‿^=) Mamochi will start by itself when you log in (%s).\nRemove it any time with: mamochi uninstall\n", where)
+	case "uninstall":
+		if err := uninstallAutostart(); err != nil {
+			die(err)
+		}
+		fmt.Println("Automatic start removed. Mamochi's files are in", g.Dir, "if you want to delete them too.")
+	case "intel":
+		intelCmd(g)
 	case "forget":
 		if err := os.Remove(g.Dir.Baseline()); err != nil && !os.IsNotExist(err) {
 			die(err)
@@ -202,9 +255,18 @@ func watch(g *guard.Guard) {
 			}
 		}
 	}
+	var intelAt time.Time
 	scan := func() {
 		if online {
 			_, _ = g.Intel.Pull()
+			if time.Since(intelAt) > time.Hour {
+				if changed, err := g.Intel.PullIntel(); err == nil {
+					intelAt = time.Now()
+					if changed {
+						fmt.Printf("[%s] threat intel updated: %d indicators\n", time.Now().Format("15:04:05"), g.Intel.IntelSize())
+					}
+				}
+			}
 		}
 		r, err := g.Scan()
 		if err != nil {

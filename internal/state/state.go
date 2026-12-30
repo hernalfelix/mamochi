@@ -24,6 +24,8 @@ type Config struct {
 	// ShareSightings sends hashes of new programs and downloads to the
 	// collective so swarms can be spotted. Hashes only, never files.
 	ShareSightings bool `json:"shareSightings"`
+	// ProtectedDirs are folders under file integrity monitoring.
+	ProtectedDirs []string `json:"protectedDirs,omitempty"`
 	// Offline is set when the user turned the hub off on purpose.
 	Offline bool `json:"offline,omitempty"`
 	// IntervalSeconds between scans in watch mode.
@@ -64,6 +66,9 @@ func (d Dir) Baseline() string { return d.path("baseline.json") }
 
 // Vault is the quarantine folder.
 func (d Dir) Vault() string { return d.path("quarantine") }
+
+// Intel is the cached trusted intel feed.
+func (d Dir) Intel() string { return d.path("intel.json") }
 
 // Feed is the cached collective feed.
 func (d Dir) Feed() string { return d.path("feed.json") }

@@ -47,7 +47,7 @@
       ['Countries', fmt(countries), 'country level only'],
       ['Detections', fmt(s.detections.total), fmt(s.detections.last24h) + ' in the last 24h'],
       ['AI threats caught', fmt(ai), 'agents, LLMs, remote control'],
-      ['Confirmed malicious', fmt(s.collective.malicious), fmt(s.collective.swarms) + ' swarm alerts'],
+      ['Threat indicators', fmt(s.intel?.indicators || 0), (s.intel?.sources || []).filter((x) => x.active).length + ' trusted sources live'],
     ];
     $('kpis').replaceChildren(...items.map(([label, v, small]) => { const k = el('div', 'kpi'); k.append(el('b', null, v), el('span', null, label), el('small', null, small)); return k; }));
   }
@@ -230,6 +230,68 @@
     $('collNote').textContent = `A file enters the feed after ${c.threshold} different Mamochis confirm it. One device reporting many times still counts once. The root can be anchored on Ethereum so anyone can check the list.`;
   }
 
+  // ---------- intel ----------
+  const KIND = { ip: 'Addresses', cidr: 'Networks', domain: 'Sites', address: 'Wallets', hash: 'Files', vuln: 'CVEs' };
+  function intel(s) {
+    const it = s.intel;
+    if (!it) { $('sources').replaceChildren(); return; }
+    $('intelTotal').replaceChildren(fmt(it.indicators), el('small', null, 'indicators'));
+    const head = el('tr');
+    for (const [h, c] of [['Source', ''], ['Watches for', ''], ['Entries', 'n'], ['Status', '']]) head.append(el('th', c, h));
+    const rows = it.sources.map((x) => {
+      const tr = el('tr');
+      const a = el('a', null, x.name); a.href = x.home; a.rel = 'noopener';
+      const name = el('td'); name.append(a, el('div', 'what', (KIND[x.kind] || x.kind) + ' · ' + x.license));
+      const st = x.active ? 'updated ' + ago(x.updated) : x.needsKey ? 'needs key' : (x.error || 'starting');
+      tr.append(name, el('td', null, x.detail), el('td', 'n', x.active ? fmt(x.count) : '–'), el('td', 'state ' + (x.active ? 'on' : 'off'), st));
+      return tr;
+    });
+    $('sources').replaceChildren(head, ...rows);
+    $('kevTotal').replaceChildren(fmt(it.vulnTotal), el('small', null, fmt(it.vulns30d) + ' added in 30 days'));
+    if (!it.vulns.length) $('kev').replaceChildren(el('li', 'empty', 'Loading the catalog…'));
+    else $('kev').replaceChildren(...it.vulns.slice(0, 7).map((v) => {
+      const li = el('li');
+      const top = el('div'); top.append(el('span', 'cve', v.cve), ' ', el('span', 'prod', v.vendor + ' ' + v.product));
+      if (v.ransomware) top.append(el('span', 'tag', 'ransomware'));
+      li.append(top, el('div', 'meta', v.name + ' · added ' + v.added));
+      return li;
+    }));
+    const fam = it.families || [];
+    if (!fam.length) { $('families').replaceChildren(el('div', 'empty', 'No families reported right now.')); return; }
+    const max = fam[0].count;
+    $('families').replaceChildren(...fam.slice(0, 8).map((f) => {
+      const row = el('div', 'hbar'); const track = el('div', 'track'), fill = el('div', 'fill');
+      fill.style.width = Math.max(2, (100 * f.count) / max) + '%'; track.append(fill);
+      row.append(el('span', null, f.name), el('span', 'n', fmt(f.count)), track); return row;
+    }));
+  }
+
+  // ---------- check ----------
+  $('check').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = $('q').value.trim();
+    const out = $('checkOut');
+    if (!q) return;
+    out.className = 'check-out'; out.replaceChildren(el('span', null, 'Checking…'));
+    try {
+      const r = await fetch('v1/lookup?q=' + encodeURIComponent(q), { cache: 'no-store' });
+      if (r.status === 429) throw new Error('Too many checks, wait a minute.');
+      if (!r.ok) throw new Error('The hub could not check that right now.');
+      const d = await r.json();
+      if (d.bad) {
+        out.className = 'check-out bad';
+        const ul = el('ul');
+        for (const m of d.matches) ul.append(el('li', null, m.detail + ' (' + m.source + ')'));
+        out.replaceChildren(el('b', null, '🚨 Known threat'), el('span', null, 'Do not open it, connect a wallet or send funds.'), ul);
+      } else {
+        out.className = 'check-out good';
+        out.replaceChildren(el('b', null, '✅ Not on any list we follow'), el('span', null, 'That is not a guarantee. New scams appear every hour, so stay careful.'));
+      }
+    } catch (err) {
+      out.className = 'check-out'; out.replaceChildren(el('span', null, err.message));
+    }
+  });
+
   // ---------- loop ----------
   function live() {
     const ok = Date.now() - lastOK < 20000;
@@ -243,7 +305,7 @@
       if (!r.ok) throw new Error(r.status);
       stats = await r.json();
       lastOK = Date.now();
-      kpis(stats); map(stats); feed(stats); daily(stats); labels(stats); collective(stats);
+      kpis(stats); map(stats); feed(stats); daily(stats); labels(stats); collective(stats); intel(stats);
     } catch (e) { /* keep last view */ }
     live();
   }

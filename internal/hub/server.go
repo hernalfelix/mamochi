@@ -7,11 +7,82 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/hernalfelix/mamochi/internal/collective"
+	"github.com/hernalfelix/mamochi/internal/intel"
 )
+
+// LookupResult answers "is this bad?" for the website and the bot.
+type LookupResult struct {
+	Query   string        `json:"query"`
+	Kind    string        `json:"kind"`
+	Bad     bool          `json:"bad"`
+	Matches []intel.Match `json:"matches"`
+}
+
+// Lookup checks a value against intel and the collective.
+func (s *Server) Lookup(q string) LookupResult {
+	q = strings.TrimSpace(q)
+	if len(q) > 500 {
+		q = q[:500]
+	}
+	res := LookupResult{Query: q, Matches: []intel.Match{}}
+	if q == "" {
+		return res
+	}
+	if s.Intel != nil {
+		res.Kind, res.Matches = s.Intel.Lookup(q)
+	}
+	if lq := strings.ToLower(q); len(lq) == 64 {
+		res.Kind = "hash"
+		feed := s.Store.Hashes.Feed(time.Now())
+		for _, e := range feed.Malicious {
+			if e.SHA256 == lq {
+				res.Matches = append(res.Matches, intel.Match{Source: "Mamochi collective", Kind: "hash", Detail: "confirmed malicious by " + itoa(e.Devices) + " devices", Severity: "critical"})
+			}
+		}
+	}
+	res.Bad = len(res.Matches) > 0
+	return res
+}
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+// clientKey identifies a caller for rate limiting without storing it.
+func clientKey(r *http.Request) string {
+	if ip := r.Header.Get("CF-Connecting-IP"); ip != "" {
+		return ip
+	}
+	host := r.RemoteAddr
+	if i := strings.LastIndex(host, ":"); i > 0 {
+		host = host[:i]
+	}
+	return host
+}
+
+// limiter allows a burst of lookups per caller per minute. Keys live only
+// in memory and are dropped every minute.
+type limiter struct {
+	mu     sync.Mutex
+	window time.Time
+	counts map[string]int
+}
+
+func (l *limiter) allow(key string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now.Sub(l.window) > time.Minute || l.counts == nil {
+		l.window, l.counts = now, map[string]int{}
+	}
+	l.counts[key]++
+	return l.counts[key] <= 30
+}
 
 //go:embed web
 var webFS embed.FS
@@ -25,6 +96,10 @@ type Server struct {
 	TrustCountryHeader bool
 	// Downloads is a folder of agent builds served at /download/.
 	Downloads string
+	// Intel is the trusted threat intel manager (optional).
+	Intel *intel.Manager
+
+	limiter limiter
 
 	statsMu  sync.Mutex
 	statsAt  time.Time
@@ -55,6 +130,36 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "public, max-age=5")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(s.stats())
+	})
+	mux.HandleFunc("GET /v1/intel", func(w http.ResponseWriter, r *http.Request) {
+		if s.Intel == nil {
+			writeJSON(w, collective.IntelFeed{})
+			return
+		}
+		body, etag := s.Intel.Feed()
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	})
+	mux.HandleFunc("GET /v1/intel/domain", func(w http.ResponseWriter, r *http.Request) {
+		if s.Intel == nil {
+			writeJSON(w, []collective.DomainMatch{})
+			return
+		}
+		writeJSON(w, s.Intel.DomainPrefix(r.URL.Query().Get("prefix")))
+	})
+	mux.HandleFunc("GET /v1/lookup", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		if !s.limiter.allow(clientKey(r), time.Now()) {
+			http.Error(w, "slow down a little", http.StatusTooManyRequests)
+			return
+		}
+		writeJSON(w, s.Lookup(r.URL.Query().Get("q")))
 	})
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": true, "bot": s.botName()})
@@ -124,7 +229,12 @@ func (s *Server) stats() []byte {
 	s.statsMu.Lock()
 	defer s.statsMu.Unlock()
 	if time.Since(s.statsAt) > 3*time.Second {
-		b, err := json.Marshal(s.Store.Stats(time.Now()))
+		st := s.Store.Stats(time.Now())
+		if s.Intel != nil {
+			sum := s.Intel.Summarize()
+			st.Intel = &sum
+		}
+		b, err := json.Marshal(st)
 		if err != nil {
 			log.Printf("stats: %v", err)
 			return []byte("{}")

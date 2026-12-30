@@ -10,7 +10,15 @@ import (
 
 type fakeIntel map[string]int
 
-func (f fakeIntel) Verdict(h string) (bool, int) { n, ok := f[h]; return ok, n }
+func (f fakeIntel) Hash(h string) (Verdict, bool) {
+	n, ok := f[h]
+	return Verdict{Source: "collective", Reports: n, Severity: Critical}, ok
+}
+
+func (f fakeIntel) IP(ip string) (Verdict, bool) {
+	n, ok := f[ip]
+	return Verdict{Source: "Feodo Tracker", Detail: "botnet command server", Severity: Critical, Reports: n}, ok
+}
 
 func learned(s sensor.Snapshot) *baseline.Baseline {
 	b := baseline.New()

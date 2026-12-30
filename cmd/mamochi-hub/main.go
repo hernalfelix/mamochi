@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hernalfelix/mamochi/internal/hub"
+	"github.com/hernalfelix/mamochi/internal/intel"
 )
 
 func main() {
@@ -23,6 +24,7 @@ func main() {
 	tokenEnv := flag.String("token-env", "MAMOCHI_BOT_TOKEN", "environment variable holding the Telegram bot token")
 	site := flag.String("site", "", "public URL of the threat map, linked from the bot")
 	downloads := flag.String("downloads", "", "folder of agent builds to serve at /download/")
+	intelDir := flag.String("intel-dir", "", "folder that caches threat intel downloads (empty disables intel)")
 	cf := flag.Bool("cloudflare", false, "trust Cloudflare's CF-IPCountry header for device countries")
 	flag.Parse()
 
@@ -34,12 +36,19 @@ func main() {
 	srv := &hub.Server{Store: store, TrustCountryHeader: *cf, Downloads: *downloads}
 
 	stop := make(chan struct{})
+	if *intelDir != "" {
+		m := intel.NewManager(*intelDir, intel.DefaultSources())
+		m.LoadCache()
+		srv.Intel = m
+		go m.Run(stop)
+	}
 	if token := os.Getenv(*tokenEnv); token != "" {
 		bot, err := hub.NewBot(token, store)
 		if err != nil {
 			log.Fatalf("telegram bot: %v", err)
 		}
 		bot.Site = *site
+		bot.Lookup = srv.Lookup
 		srv.Bot = bot
 		go bot.Poll(stop)
 		log.Printf("telegram bot @%s ready", bot.Username)

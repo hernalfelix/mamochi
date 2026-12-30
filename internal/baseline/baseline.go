@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/hernalfelix/mamochi/internal/sensor"
@@ -27,6 +28,17 @@ const (
 	ChangedFile    Kind = "changed-file"
 	NewDownload    Kind = "new-download"
 	NewAIEgress    Kind = "new-ai-egress"
+	NewFile        Kind = "new-file"
+	DeletedFile    Kind = "deleted-file"
+
+	// Kinds found by looking at a whole snapshot rather than a diff.
+	NetworkIOC     Kind = "network-ioc"
+	AIShell        Kind = "ai-shell"
+	ShellBurst     Kind = "shell-burst"
+	CredentialRead Kind = "credential-access"
+	Miner          Kind = "crypto-miner"
+	ReverseShell   Kind = "reverse-shell"
+	MalwareFile    Kind = "malware-file"
 )
 
 // Change is one difference between the baseline and a snapshot.
@@ -42,6 +54,10 @@ type Change struct {
 	// KnownProgram is set when the program behind the change is already
 	// part of the baseline.
 	KnownProgram bool `json:"knownProgram,omitempty"`
+	// Conn is the connection behind a network finding.
+	Conn *sensor.Conn `json:"conn,omitempty"`
+	// Detail carries extra context for snapshot-level findings.
+	Detail string `json:"detail,omitempty"`
 }
 
 // Baseline is the learned state of a device.
@@ -55,6 +71,8 @@ type Baseline struct {
 	Files     map[string]string `json:"files"`     // path -> sha256
 	Downloads map[string]string `json:"downloads"` // path -> sha256
 	AIEgress  map[string]string `json:"aiEgress"`  // exe|service -> remote
+	// Trusted holds snapshot-level findings the user accepted, by id.
+	Trusted map[string]string `json:"trusted,omitempty"`
 }
 
 // LearningScans is how many scans Mamochi spends learning before it reports.
@@ -70,6 +88,7 @@ func New() *Baseline {
 		Files:     map[string]string{},
 		Downloads: map[string]string{},
 		AIEgress:  map[string]string{},
+		Trusted:   map[string]string{},
 	}
 }
 
@@ -136,10 +155,21 @@ func (b *Baseline) Diff(s sensor.Snapshot) []Change {
 			out = append(out, Change{Kind: ChangedAutorun, Key: AutorunKey(a), Autorun: &a, Before: known})
 		}
 	}
+	present := make(map[string]bool, len(s.Files))
 	for i := range s.Files {
 		f := s.Files[i]
-		if known, ok := b.Files[f.Path]; ok && known != f.SHA256 {
+		present[f.Path] = true
+		known, ok := b.Files[f.Path]
+		switch {
+		case !ok:
+			out = append(out, Change{Kind: NewFile, Key: f.Path, File: &f})
+		case known != f.SHA256 && f.SHA256 != "":
 			out = append(out, Change{Kind: ChangedFile, Key: f.Path, File: &f, Before: known})
+		}
+	}
+	for path, known := range b.Files {
+		if !present[path] && known != deletedMark {
+			out = append(out, Change{Kind: DeletedFile, Key: path, File: &sensor.File{Path: path}, Before: known})
 		}
 	}
 	for i := range s.Downloads {
@@ -193,6 +223,22 @@ func (b *Baseline) LearnFiles(s sensor.Snapshot) {
 	}
 }
 
+// deletedMark records a watched file the user accepted as deleted.
+const deletedMark = "deleted"
+
+// Forget drops watched files under prefix, for example when a protected
+// folder is removed from the watch list.
+func (b *Baseline) Forget(prefix string) int {
+	n := 0
+	for p := range b.Files {
+		if p == prefix || strings.HasPrefix(p, strings.TrimRight(prefix, "/\\")+string(filepath.Separator)) {
+			delete(b.Files, p)
+			n++
+		}
+	}
+	return n
+}
+
 // Trust accepts one change as normal.
 func (b *Baseline) Trust(c Change) {
 	switch c.Kind {
@@ -208,10 +254,12 @@ func (b *Baseline) Trust(c Change) {
 		if c.Autorun != nil {
 			b.Autoruns[c.Key] = c.Autorun.Command
 		}
-	case ChangedFile:
+	case ChangedFile, NewFile:
 		if c.File != nil {
 			b.Files[c.Key] = c.File.SHA256
 		}
+	case DeletedFile:
+		delete(b.Files, c.Key)
 	case NewDownload:
 		if c.File != nil {
 			b.Downloads[c.Key] = c.File.SHA256
@@ -221,6 +269,14 @@ func (b *Baseline) Trust(c Change) {
 			b.AIEgress[c.Key] = c.Egress.Remote
 		}
 	}
+}
+
+// TrustID accepts a snapshot-level finding by its id.
+func (b *Baseline) TrustID(id, title string) {
+	if b.Trusted == nil {
+		b.Trusted = map[string]string{}
+	}
+	b.Trusted[id] = title
 }
 
 // Load reads a baseline, returning a new one if none exists yet.
@@ -238,6 +294,9 @@ func Load(path string) (*Baseline, error) {
 	}
 	if b.AIEgress == nil {
 		b.AIEgress = map[string]string{}
+	}
+	if b.Trusted == nil {
+		b.Trusted = map[string]string{}
 	}
 	return b, nil
 }

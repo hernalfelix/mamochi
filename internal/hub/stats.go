@@ -3,17 +3,20 @@ package hub
 import (
 	"sort"
 	"time"
+
+	"github.com/hernalfelix/mamochi/internal/intel"
 )
 
 // Stats is the public, anonymous view used by the threat map.
 type Stats struct {
-	Generated  time.Time     `json:"generated"`
-	Devices    DeviceStats   `json:"devices"`
-	Countries  []CountryStat `json:"countries"`
-	Detections DetectStats   `json:"detections"`
-	Daily      []DayStat     `json:"daily"`
-	Recent     []Event       `json:"recent"`
-	Collective CollStats     `json:"collective"`
+	Generated  time.Time      `json:"generated"`
+	Devices    DeviceStats    `json:"devices"`
+	Countries  []CountryStat  `json:"countries"`
+	Detections DetectStats    `json:"detections"`
+	Daily      []DayStat      `json:"daily"`
+	Recent     []Event        `json:"recent"`
+	Collective CollStats      `json:"collective"`
+	Intel      *intel.Summary `json:"intel,omitempty"`
 }
 
 // DeviceStats counts devices.
