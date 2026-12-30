@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/mamochi.svg" width="160" alt="Mamochi"></p>
+<p align="center"><img src="docs/mamochi-logo.png" width="360" alt="Mamochi AI, decentralized cyber immunity"></p>
 
 <h1 align="center">Mamochi</h1>
 <p align="center"><b>The decentralized AI guardian. One immune system, run by everyone it protects.</b></p>
