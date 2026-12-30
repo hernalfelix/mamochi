@@ -12,21 +12,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hernalfelix/mamochi/internal/collective"
 	"github.com/hernalfelix/mamochi/internal/dashboard"
 	"github.com/hernalfelix/mamochi/internal/detect"
 	"github.com/hernalfelix/mamochi/internal/guard"
 	"github.com/hernalfelix/mamochi/internal/respond"
 	"github.com/hernalfelix/mamochi/internal/state"
-	"github.com/hernalfelix/mamochi/internal/telegram"
 )
 
-var version = "0.1.0-dev"
+var version = "0.2.0-dev"
+
+// defaultHub is the hub used when the user has not set one. Release builds
+// set it with -ldflags "-X main.defaultHub=https://...".
+var defaultHub = ""
 
 const usage = `Mamochi %s, a small guardian for your computer.
 
 Usage:
   mamochi scan [--json]          look once and report what changed
-  mamochi watch                  keep watching; alerts go to Telegram if paired
+  mamochi watch                  keep watching; alerts go to Telegram if linked
+  mamochi link                   connect this computer to your Telegram
   mamochi status                 how your Mochi feels
   mamochi findings               list open findings
   mamochi trust ID               accept a finding as normal
@@ -36,9 +41,8 @@ Usage:
   mamochi vault                  list quarantined items
   mamochi restore VAULT_ID       put a quarantined item back
   mamochi dashboard [--addr A]   open the local dashboard (127.0.0.1 only)
-  mamochi telegram setup TOKEN   use your own bot from @BotFather
-  mamochi telegram pair          get a one-time code to pair your chat
   mamochi collective [--hub URL] [--share=true|false] [--pull]
+  mamochi offline                disconnect from the hub (no network at all)
   mamochi forget                 delete what Mamochi learned and start over
 
 State folder: %s (set MAMOCHI_HOME to change)
@@ -53,6 +57,10 @@ func main() {
 	g, err := guard.Open(dir)
 	if err != nil {
 		die(err)
+	}
+	if g.Config.HubURL == "" && defaultHub != "" && !g.Config.Offline {
+		g.Config.HubURL = defaultHub
+		g.Intel.Hub = defaultHub
 	}
 	cmd, args := os.Args[1], os.Args[2:]
 	switch cmd {
@@ -116,8 +124,14 @@ func main() {
 		addr := fs.String("addr", "127.0.0.1:7313", "listen address (loopback only)")
 		fs.Parse(args)
 		serveDashboard(g, *addr)
-	case "telegram":
-		telegramCmd(g, args)
+	case "link":
+		linkCmd(g)
+	case "offline":
+		g.Config.HubURL, g.Config.ShareSightings, g.Config.Offline = "", false, true
+		if err := g.Dir.SaveConfig(g.Config); err != nil {
+			die(err)
+		}
+		fmt.Println("Mamochi is offline now. It keeps protecting this computer without any network.")
 	case "collective":
 		collectiveCmd(g, args)
 	case "forget":
@@ -138,43 +152,95 @@ func watch(g *guard.Guard) {
 	if every < 10*time.Second {
 		every = 10 * time.Second
 	}
-	var bot *telegram.Bot
-	if g.Config.TelegramToken != "" {
-		bot, _ = telegram.New(g)
-	}
-	stop := make(chan struct{})
-	if bot != nil {
-		go bot.Poll(stop)
-	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
-	notified := map[string]bool{}
-	fmt.Printf("(=^･ω･^=) Watching every %s. Ctrl+C to stop.\n", every)
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	for {
-		if g.Config.HubURL != "" {
+	online := g.Config.HubURL != ""
+	where := "offline"
+	if online {
+		where = "connected to " + g.Config.HubURL
+	}
+	fmt.Printf("(=^･ω･^=) Watching every %s, %s. Ctrl+C to stop.\n", every, where)
+
+	var (
+		last    state.Report
+		linked  bool
+		results []collective.CommandResult
+	)
+	beat := func() {
+		if !online || last.At.IsZero() {
+			return
+		}
+		reply, err := g.Intel.Beat(g.Heartbeat(last, version, linked, results))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "hub:", err)
+			return
+		}
+		results = nil
+		if reply.Linked != linked {
+			linked = reply.Linked
+			if linked {
+				fmt.Println("(=^‿^=) Linked to Telegram. Alerts will show up in your chat.")
+			}
+			if r, err := g.Intel.Beat(g.Heartbeat(last, version, linked, nil)); err == nil {
+				reply.Commands = append(reply.Commands, r.Commands...)
+			}
+		}
+		if len(reply.Commands) > 0 {
+			results = g.Run(reply.Commands)
+			for _, r := range results {
+				fmt.Printf("[%s] telegram action: %s\n", time.Now().Format("15:04:05"), r.Message)
+			}
+			last, _ = g.Dir.LoadReport()
+			if _, err := g.Intel.Beat(g.Heartbeat(last, version, linked, results)); err == nil {
+				results = nil
+			}
+		}
+	}
+	scan := func() {
+		if online {
 			_, _ = g.Intel.Pull()
 		}
 		r, err := g.Scan()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "scan:", err)
-		} else {
-			m := guard.MoodOf(r)
-			fmt.Printf("[%s] %s %s (%d finding(s))\n", time.Now().Format("15:04:05"), m.Face, m.Line, len(r.Findings))
-			if bot != nil {
-				bot.Notify(r, notified)
-			}
-			_ = g.Share(r)
+			return
 		}
+		last = r
+		m := guard.MoodOf(r)
+		fmt.Printf("[%s] %s %s (%d finding(s))\n", time.Now().Format("15:04:05"), m.Face, m.Line, len(r.Findings))
+		_ = g.Share(r)
+	}
+
+	scan()
+	beat()
+	scanT := time.NewTicker(every)
+	beatT := time.NewTicker(10 * time.Second)
+	defer scanT.Stop()
+	defer beatT.Stop()
+	for {
 		select {
-		case <-tick.C:
+		case <-scanT.C:
+			scan()
+			beat()
+		case <-beatT.C:
+			beat()
 		case <-sig:
-			close(stop)
 			fmt.Println("\n(=^･ω･^=) Bye for now.")
 			return
 		}
 	}
+}
+
+func linkCmd(g *guard.Guard) {
+	if g.Config.HubURL == "" {
+		die(fmt.Errorf("no hub set. Run: mamochi collective --hub URL"))
+	}
+	l, err := g.Intel.LinkCode()
+	if err != nil {
+		die(err)
+	}
+	fmt.Printf("(=^･ω･^=) Open Telegram and send this to @%s:\n\n    /link %s\n\nOr open: https://t.me/%s?start=%s\nThe code works once and expires at %s. Keep 'mamochi watch' running.\n",
+		l.Bot, l.Code, l.Bot, l.Code, l.Expires.Local().Format("15:04"))
 }
 
 func serveDashboard(g *guard.Guard, addr string) {
@@ -191,37 +257,6 @@ func serveDashboard(g *guard.Guard, addr string) {
 	die(srv.ListenAndServe())
 }
 
-func telegramCmd(g *guard.Guard, args []string) {
-	if len(args) == 0 {
-		die(fmt.Errorf("usage: mamochi telegram setup TOKEN | pair | off"))
-	}
-	switch args[0] {
-	case "setup":
-		if len(args) != 2 {
-			die(fmt.Errorf("usage: mamochi telegram setup TOKEN"))
-		}
-		g.Config.TelegramToken, g.Config.TelegramChat = strings.TrimSpace(args[1]), 0
-		if err := g.Dir.SaveConfig(g.Config); err != nil {
-			die(err)
-		}
-		fmt.Println("Bot token saved. Now run: mamochi telegram pair")
-	case "pair":
-		code, err := telegram.NewPairCode(g)
-		if err != nil {
-			die(err)
-		}
-		fmt.Printf("Send this to your bot in Telegram:  /pair %s\nThen keep 'mamochi watch' running.\n", code)
-	case "off":
-		g.Config.TelegramToken, g.Config.TelegramChat, g.Config.PairCode = "", 0, ""
-		if err := g.Dir.SaveConfig(g.Config); err != nil {
-			die(err)
-		}
-		fmt.Println("Telegram turned off.")
-	default:
-		die(fmt.Errorf("unknown telegram command %q", args[0]))
-	}
-}
-
 func collectiveCmd(g *guard.Guard, args []string) {
 	fs := flag.NewFlagSet("collective", flag.ExitOnError)
 	hub := fs.String("hub", g.Config.HubURL, "collective hub URL (empty turns it off)")
@@ -229,6 +264,7 @@ func collectiveCmd(g *guard.Guard, args []string) {
 	pull := fs.Bool("pull", false, "download the latest feed now")
 	fs.Parse(args)
 	g.Config.HubURL, g.Config.ShareSightings = strings.TrimRight(*hub, "/"), *share
+	g.Config.Offline = g.Config.HubURL == ""
 	if err := g.Dir.SaveConfig(g.Config); err != nil {
 		die(err)
 	}

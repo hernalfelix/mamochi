@@ -82,7 +82,7 @@ func (NoIntel) Verdict(string) (bool, int) { return false, 0 }
 
 var (
 	doubleExt = regexp.MustCompile(`\.(pdf|docx?|xlsx?|pptx?|txt|jpe?g|png|gif|mp4|mp3|zip|rar)[ ._-]*\.(exe|scr|bat|cmd|com|js|vbs|ps1|lnk|hta|msi|jar|app|command|sh)$`)
-	tempDirs = regexp.MustCompile(`(?i)(^/tmp/|^/var/tmp/|^/dev/shm/|\\appdata\\local\\temp\\|\\windows\\temp\\|/private/var/folders/|\\users\\public\\|/downloads/|\\downloads\\)`)
+	tempDirs  = regexp.MustCompile(`(?i)(^/tmp/|^/var/tmp/|^/dev/shm/|\\appdata\\local\\temp\\|\\windows\\temp\\|/private/var/folders/|\\users\\public\\|/downloads/|\\downloads\\)`)
 	// Command patterns commonly abused to fetch or hide code at startup.
 	lolbin = regexp.MustCompile(`(?i)(powershell[^|]*-(e|enc|encodedcommand)\b|frombase64string|curl[^|]*\|\s*(ba)?sh|wget[^|]*\|\s*(ba)?sh|base64\s+(-d|--decode)|mshta\s|regsvr32\s.*/i:http|certutil[^|]*-urlcache|rundll32\s+javascript:|bitsadmin\s.*/transfer|nc\s+-e|bash\s+-i\s+>&)`)
 )

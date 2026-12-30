@@ -45,21 +45,38 @@ key. Reports contain file hashes only, never files, paths or personal data.
 - The feed carries a root hash over the malicious list, so it can be
   anchored on Ethereum and anyone can check they got the real list.
 
-Run your own hub with `mamochi-hub`.
+Any hub works: `mamochi collective --hub https://hub.example`.
 
 ## Your Mochi on Telegram
 
-Create a bot with [@BotFather](https://t.me/BotFather), then:
+There is one Mamochi bot for everyone. Link your computer to it:
 
 ```sh
-mamochi telegram setup <your-bot-token>
-mamochi telegram pair      # shows a one-time code
+mamochi link     # shows a one-time code
 mamochi watch
 ```
 
-Send `/pair CODE` to your bot. From then on alerts arrive in that chat with
-buttons to trust, stop, quarantine or disable. Only the paired chat is
-answered. `/status`, `/scan` and `/findings` work any time.
+Send `/link CODE` to the bot (or tap the link `mamochi link` prints). From
+then on alerts arrive in that chat with buttons to trust, stop, quarantine
+or disable, and the action runs on your computer within seconds. The agent
+only makes outgoing connections, so nothing needs to be opened on your
+network. `/devices`, `/status`, `/findings` and `/stats` work any time, and
+one chat can watch several computers.
+
+Only a linked chat sees a device's details (host name, titles, paths). The
+hub's public statistics only count the kind of threat, its severity and the
+country, which comes from Cloudflare's country header. IP addresses are
+never stored. `mamochi offline` disconnects from the hub entirely.
+
+## Threat map
+
+The hub serves a live public page: protected devices by country,
+detections as they happen, what Mamochis catch, and the shared threat
+feed with its root hash. Run your own with:
+
+```sh
+MAMOCHI_BOT_TOKEN=... mamochi-hub -addr 127.0.0.1:7314 -data /var/lib/mamochi/hub.json -cloudflare
+```
 
 ## Install and run
 

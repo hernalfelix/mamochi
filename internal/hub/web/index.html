@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mamochi · Live Threat Intelligence</title>
+<meta name="description" content="Live map of the Mamochi collective: devices protected, threats and rogue AI agents detected, and the shared threat feed.">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><img src="mark.svg" alt="" width="40" height="40"><span>Mamochi</span><em>Threat Intelligence</em></a>
+  <div class="live"><span class="dot" id="liveDot"></span><span id="liveText">Connecting…</span></div>
+  <nav>
+    <a href="#how">How it works</a>
+    <a href="https://github.com/hernalfelix/mamochi" rel="noopener">GitHub</a>
+    <a class="cta" id="botLink" href="#install" hidden>Open the bot</a>
+  </nav>
+</header>
+
+<main>
+  <section class="kpis" id="kpis" aria-label="Key numbers"></section>
+
+  <section class="grid-main">
+    <article class="panel map-panel">
+      <div class="panel-head">
+        <div><h2>Collective immunity map</h2><p class="sub">Protected devices by country, with detections from the last 24 hours</p></div>
+        <div class="legend" id="mapLegend"></div>
+      </div>
+      <div class="map-wrap" id="mapWrap"><div class="map-loading">Loading map…</div></div>
+      <div class="tip" id="tip" role="tooltip" hidden></div>
+    </article>
+
+    <article class="panel feed-panel">
+      <div class="panel-head"><div><h2>Live detections</h2><p class="sub">Anonymous: kind, severity, country</p></div></div>
+      <ol class="feed" id="feed"></ol>
+    </article>
+  </section>
+
+  <section class="grid-3">
+    <article class="panel">
+      <div class="panel-head"><div><h2>Detections, last 14 days</h2><p class="sub">By severity</p></div>
+        <div class="legend">
+          <span><i class="sw s-high"></i>High &amp; critical</span>
+          <span><i class="sw s-med"></i>Medium</span>
+          <span><i class="sw s-low"></i>Low &amp; info</span>
+        </div>
+      </div>
+      <div class="chart" id="daily"></div>
+      <details class="table-view"><summary>View as table</summary><table id="dailyTable"></table></details>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head"><div><h2>What Mamochis catch</h2><p class="sub">All-time detections by kind</p></div></div>
+      <div id="labels" class="hbars"></div>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head"><div><h2>Shared threat feed</h2><p class="sub">Confirmed by independent devices</p></div></div>
+      <dl class="coll" id="coll"></dl>
+      <div class="root"><span>Feed root (sha256 of the confirmed list)</span><code id="root">–</code></div>
+      <p class="fine" id="collNote"></p>
+    </article>
+  </section>
+
+  <section class="panel how" id="how">
+    <h2>How Mamochi works</h2>
+    <div class="steps">
+      <div><b>1 · Learns your device</b><p>A small guardian lives on your computer. In three scans it learns what normal looks like: programs, open ports, startup entries, protected files.</p></div>
+      <div><b>2 · Catches what changes</b><p>New persistence, disguised downloads, tampered system files, and the new kind of threat: AI agents, local LLM runtimes and remote-controlled browsers that start on their own.</p></div>
+      <div><b>3 · Learns from everyone</b><p>When enough independent Mamochis confirm a file is malicious, every Mamochi knows it. When the same new file shows up on many devices at once, the collective flags a possible swarm.</p></div>
+    </div>
+    <div class="install" id="install">
+      <div>
+        <b>Protect your computer</b>
+        <pre><code>go install github.com/hernalfelix/mamochi/cmd/mamochi@latest
+mamochi watch
+mamochi link   # connect it to Telegram</code></pre>
+      </div>
+      <p class="fine">Privacy: this page only ever shows the kind of threat, its severity and a country. The hub never stores IP addresses, file contents or paths. Details of a finding go only to the Telegram chat you linked.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>Mamochi · open source guardian for every device</span>
+  <span>Numbers are live from the hub. Early network: they grow as Mamochis join.</span>
+  <span>Map: <a href="https://github.com/VictorCazanave/svg-maps" rel="noopener">svg-maps/world</a>, based on MapSVG, CC BY 4.0</span>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

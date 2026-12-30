@@ -252,3 +252,43 @@ func Since(t time.Time) string {
 		return fmt.Sprintf("%dh ago", int(d.Hours()))
 	}
 }
+
+// Heartbeat summarises the latest report for the hub. Personal details
+// (host name, titles, reasons, paths) are only included when linked is true,
+// meaning the user connected this device to their Telegram chat.
+func (g *Guard) Heartbeat(r state.Report, version string, linked bool, results []collective.CommandResult) collective.Heartbeat {
+	m := MoodOf(r)
+	h := collective.Heartbeat{
+		Version: version, OS: r.OS, Mood: m.State, Face: m.Face, Learning: r.Learning,
+		Scans: r.Scans, Watched: r.Watched, ScanAt: r.At, Results: results,
+		Findings: make([]collective.FindingSummary, 0, len(r.Findings)),
+	}
+	if linked {
+		h.Host = r.Host
+	}
+	for _, f := range r.Findings {
+		s := collective.FindingSummary{ID: f.ID, Label: detect.Label(f), Severity: f.Severity.String()}
+		if linked {
+			s.Title, s.Why, s.Path = f.Title, f.Why, f.Path
+			for _, a := range f.Actions {
+				s.Actions = append(s.Actions, string(a))
+			}
+		}
+		h.Findings = append(h.Findings, s)
+	}
+	return h
+}
+
+// Run carries out commands chosen in Telegram.
+func (g *Guard) Run(cmds []collective.Command) []collective.CommandResult {
+	out := make([]collective.CommandResult, 0, len(cmds))
+	for _, c := range cmds {
+		msg, err := g.Act(c.FindingID, detect.Action(c.Action))
+		if err != nil {
+			out = append(out, collective.CommandResult{ID: c.ID, OK: false, Message: err.Error()})
+			continue
+		}
+		out = append(out, collective.CommandResult{ID: c.ID, OK: true, Message: msg})
+	}
+	return out
+}

@@ -1,0 +1,110 @@
+<svg viewBox="230 190 740 740" role="img" aria-label="Mamochi" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="fur" cx="45%" cy="35%" r="70%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.65" stop-color="#fbf8ff"/>
+      <stop offset="1" stop-color="#e6dbff"/>
+    </radialGradient>
+    <radialGradient id="iris" cx="50%" cy="40%" r="60%">
+      <stop offset="0" stop-color="#c79bff"/>
+      <stop offset="0.55" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#3b1585"/>
+    </radialGradient>
+    <linearGradient id="cape" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="0.5" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#5b21b6"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c4b5fd"/>
+      <stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="wordg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3b1585"/>
+      <stop offset="0.6" stop-color="#5b21b6"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#5b21b6" flood-opacity=".22"/>
+    </filter>
+  </defs>
+
+  <!-- halo ring + sparkles -->
+  <g opacity=".95">
+    <path d="M330 560 A290 290 0 0 1 820 300" fill="none" stroke="url(#ring)" stroke-width="22" stroke-linecap="round"/>
+    <path d="M905 410 A290 290 0 0 1 760 800" fill="none" stroke="url(#ring)" stroke-width="14" stroke-linecap="round" opacity=".7"/>
+    <g fill="#8b5cf6">
+      <path d="M300 300 l10 26 26 10 -26 10 -10 26 -10 -26 -26 -10 26 -10z"/>
+      <path d="M915 250 l7 18 18 7 -18 7 -7 18 -7 -18 -18 -7 18 -7z" opacity=".8"/>
+      <path d="M960 640 l8 20 20 8 -20 8 -8 20 -8 -20 -20 -8 20 -8z" opacity=".7"/>
+      <rect x="250" y="470" width="18" height="18" rx="4" opacity=".6"/>
+      <rect x="880" y="520" width="14" height="14" rx="3" opacity=".5"/>
+      <rect x="360" y="215" width="12" height="12" rx="3" opacity=".5"/>
+    </g>
+  </g>
+
+  <g filter="url(#soft)">
+    <!-- cape behind body -->
+    <path d="M410 640 C330 650 270 700 250 780 C300 760 330 770 360 790 C350 740 380 700 430 690 Z" fill="url(#cape)"/>
+    <path d="M790 640 C870 660 930 720 950 790 C900 770 870 780 840 800 C850 750 820 705 770 690 Z" fill="url(#cape)" opacity=".9"/>
+
+    <!-- ears -->
+    <path d="M430 395 C420 300 440 240 470 215 C520 250 560 300 580 350 Z" fill="url(#fur)" stroke="#5b21b6" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M770 395 C780 300 760 240 730 215 C680 250 640 300 620 350 Z" fill="url(#fur)" stroke="#5b21b6" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M462 350 C458 300 468 268 482 252 C506 275 526 300 538 330 Z" fill="#f9c6e3"/>
+    <path d="M738 350 C742 300 732 268 718 252 C694 275 674 300 662 330 Z" fill="#f9c6e3"/>
+
+    <!-- mochi body: soft rounded blob -->
+    <path d="M600 330 C800 330 880 450 880 590 C880 740 770 800 600 800 C430 800 320 740 320 590 C320 450 400 330 600 330 Z"
+          fill="url(#fur)" stroke="#5b21b6" stroke-width="10"/>
+    <!-- fluffy cheek tufts -->
+    <path d="M330 600 l-28 14 30 6 -22 22 34 -4" fill="none" stroke="#5b21b6" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M870 600 l28 14 -30 6 22 22 -34 -4" fill="none" stroke="#5b21b6" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- forehead fluff -->
+    
+
+    <!-- 守 mark -->
+    <text x="600" y="455" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="78" fill="#7c3aed">守</text>
+
+    <!-- eyes -->
+    <g>
+      <ellipse cx="505" cy="565" rx="62" ry="72" fill="#2a0f5e"/>
+      <ellipse cx="505" cy="570" rx="54" ry="63" fill="url(#iris)"/>
+      <ellipse cx="505" cy="600" rx="34" ry="22" fill="#d8b4fe" opacity=".55"/>
+      <circle cx="483" cy="540" r="20" fill="#fff"/>
+      <circle cx="528" cy="598" r="9" fill="#fff"/>
+      <path d="M520 520 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z" fill="#fff" opacity=".9"/>
+    </g>
+    <g>
+      <ellipse cx="695" cy="565" rx="62" ry="72" fill="#2a0f5e"/>
+      <ellipse cx="695" cy="570" rx="54" ry="63" fill="url(#iris)"/>
+      <ellipse cx="695" cy="600" rx="34" ry="22" fill="#d8b4fe" opacity=".55"/>
+      <circle cx="673" cy="540" r="20" fill="#fff"/>
+      <circle cx="718" cy="598" r="9" fill="#fff"/>
+      <path d="M710 520 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z" fill="#fff" opacity=".9"/>
+    </g>
+    <!-- determined brows -->
+    <path d="M450 478 q50 -14 95 14" fill="none" stroke="#5b21b6" stroke-width="9" stroke-linecap="round"/>
+    <path d="M750 478 q-50 -14 -95 14" fill="none" stroke="#5b21b6" stroke-width="9" stroke-linecap="round"/>
+    <!-- blush -->
+    <ellipse cx="440" cy="650" rx="34" ry="16" fill="#f9a8d4" opacity=".75"/>
+    <ellipse cx="760" cy="650" rx="34" ry="16" fill="#f9a8d4" opacity=".75"/>
+    <!-- mouth: happy cat mouth with tiny fang -->
+    <path d="M570 652 q15 18 30 0 q15 18 30 0" fill="none" stroke="#3b1585" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M582 662 q18 40 36 0 z" fill="#f472b6" stroke="#3b1585" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M590 662 l5 10 4 -10z" fill="#fff"/>
+
+    <!-- scarf/cape collar -->
+    <path d="M400 715 C480 760 720 760 800 715 C810 745 790 775 760 785 C680 805 520 805 440 785 C410 775 390 745 400 715 Z" fill="url(#cape)" stroke="#4c1d95" stroke-width="7" stroke-linejoin="round"/>
+    <!-- shield badge -->
+    <path d="M600 735 l52 18 c0 52 -20 86 -52 104 c-32 -18 -52 -52 -52 -104 z" fill="#ffffff" stroke="#4c1d95" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M600 752 l36 12 c0 38 -14 62 -36 76 c-22 -14 -36 -38 -36 -76 z" fill="#7c3aed"/>
+    <rect x="584" y="790" width="32" height="26" rx="5" fill="#fff"/>
+    <path d="M590 790 v-9 a10 10 0 0 1 20 0 v9" fill="none" stroke="#fff" stroke-width="6"/>
+    <!-- little paws -->
+    <ellipse cx="510" cy="800" rx="42" ry="28" fill="url(#fur)" stroke="#5b21b6" stroke-width="8"/>
+    <ellipse cx="690" cy="800" rx="42" ry="28" fill="url(#fur)" stroke="#5b21b6" stroke-width="8"/>
+  </g>
+
+  <!-- wordmark -->
+  </svg>

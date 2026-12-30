@@ -37,10 +37,10 @@ type Sighting struct {
 	Kind    string `json:"kind"` // program, download, autorun
 }
 
-// Report is what one device sends.
+// Report is a batch of sightings. Device is filled in by the hub from the
+// signed envelope.
 type Report struct {
-	Device    string     `json:"device"` // hex ed25519 public key
-	At        time.Time  `json:"at"`
+	Device    string     `json:"-"`
 	Sightings []Sighting `json:"sightings"`
 }
 
@@ -73,31 +73,60 @@ func Root(malicious []Entry) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Sign returns body and signature headers for a report.
-func Sign(key ed25519.PrivateKey, r Report) ([]byte, string, error) {
-	r.Device = hex.EncodeToString(key.Public().(ed25519.PublicKey))
-	body, err := json.Marshal(r)
+// Envelope wraps every signed message a device sends.
+type Envelope struct {
+	Device  string          `json:"device"` // hex ed25519 public key
+	At      time.Time       `json:"at"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+// MaxSkew is how far a message's time may be from the hub's clock. It
+// limits replaying old messages.
+const MaxSkew = 15 * time.Minute
+
+// Seal signs payload as this device. The signature goes in the
+// X-Mamochi-Signature header.
+func Seal(key ed25519.PrivateKey, payload any) ([]byte, string, error) {
+	p, err := json.Marshal(payload)
+	if err != nil {
+		return nil, "", err
+	}
+	body, err := json.Marshal(Envelope{Device: DeviceID(key), At: time.Now().UTC(), Payload: p})
 	if err != nil {
 		return nil, "", err
 	}
 	return body, hex.EncodeToString(ed25519.Sign(key, body)), nil
 }
 
-// Verify checks a signed report body.
-func Verify(body []byte, sig string) (Report, error) {
-	var r Report
-	if err := json.Unmarshal(body, &r); err != nil {
-		return r, err
+// DeviceID is the public identity of a device key.
+func DeviceID(key ed25519.PrivateKey) string {
+	return hex.EncodeToString(key.Public().(ed25519.PublicKey))
+}
+
+// Open verifies a sealed message and decodes its payload into out. It
+// returns the sending device.
+func Open(body []byte, sig string, now time.Time, out any) (string, error) {
+	var e Envelope
+	if err := json.Unmarshal(body, &e); err != nil {
+		return "", err
 	}
-	pub, err := hex.DecodeString(r.Device)
+	pub, err := hex.DecodeString(e.Device)
 	if err != nil || len(pub) != ed25519.PublicKeySize {
-		return r, errors.New("bad device key")
+		return "", errors.New("bad device key")
 	}
 	s, err := hex.DecodeString(sig)
 	if err != nil || !ed25519.Verify(pub, body, s) {
-		return r, errors.New("bad signature")
+		return "", errors.New("bad signature")
 	}
-	return r, nil
+	if d := now.Sub(e.At); d > MaxSkew || d < -MaxSkew {
+		return "", errors.New("message time is too far from the hub clock")
+	}
+	if out != nil {
+		if err := json.Unmarshal(e.Payload, out); err != nil {
+			return "", err
+		}
+	}
+	return e.Device, nil
 }
 
 // Client talks to a hub and caches the feed for offline use.
@@ -182,20 +211,45 @@ func (c *Client) Push(s []Sighting) error {
 	if c.Hub == "" || len(s) == 0 {
 		return nil
 	}
-	body, sig, err := Sign(c.Key, Report{At: time.Now().UTC(), Sightings: s})
+	return c.post("/v1/reports", Report{Sightings: s}, nil)
+}
+
+// post seals payload, sends it and decodes the JSON answer into out.
+func (c *Client) post(path string, payload, out any) error {
+	if c.Hub == "" {
+		return errors.New("no collective hub configured")
+	}
+	body, sig, err := Seal(c.Key, payload)
 	if err != nil {
 		return err
 	}
-	req, _ := http.NewRequest(http.MethodPost, c.Hub+"/v1/reports", bytes.NewReader(body))
+	req, _ := http.NewRequest(http.MethodPost, c.Hub+path, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Mamochi-Signature", sig)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusAccepted {
-		return fmt.Errorf("hub answered %s", resp.Status)
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		return fmt.Errorf("hub answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
+	}
+	if out != nil {
+		return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
 	}
 	return nil
+}
+
+// LinkCode asks the hub for a one-time code to link this device to a
+// Telegram chat.
+func (c *Client) LinkCode() (LinkReply, error) {
+	var r LinkReply
+	return r, c.post("/v1/link", struct{}{}, &r)
+}
+
+// Beat sends a heartbeat and returns commands waiting for this device.
+func (c *Client) Beat(h Heartbeat) (HeartbeatReply, error) {
+	var r HeartbeatReply
+	return r, c.post("/v1/heartbeat", h, &r)
 }

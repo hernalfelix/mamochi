@@ -1,0 +1,262 @@
+'use strict';
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const svgEl = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const osName = (o) => ({ darwin: 'macOS', windows: 'Windows', linux: 'Linux' }[o] || o);
+  const fmt = (n) => (n ?? 0).toLocaleString('en-US');
+  const RAMP = ['#221a47', '#3b2a80', '#5b3fc4', '#8b5cf6', '#c4b5fd'];
+  const BUCKETS = [[1, 1], [2, 5], [6, 20], [21, Infinity]];
+  const SEV = { critical: 'high', high: 'high', medium: 'med', low: 'low', info: 'low' };
+  const SEVCOL = { high: '#f2557a', med: '#c98a1e', low: '#7c6cf0' };
+  const SEVNAME = { high: 'High & critical', med: 'Medium', low: 'Low & info' };
+
+  let names = {}, centers = {}, mapReady = false, lastOK = 0, stats = null;
+
+  const flag = (cc) => (!cc || cc.length !== 2 || cc === 'XX') ? '🌐' :
+    String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1a5 + c.charCodeAt(0)));
+  const country = (cc) => names[(cc || '').toLowerCase()] || (cc === 'XX' ? 'Unknown location' : cc);
+  const ago = (t) => {
+    const s = Math.max(0, (Date.now() - new Date(t)) / 1000);
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + 'm ago';
+    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+    return Math.floor(s / 86400) + 'd ago';
+  };
+
+  // ---------- tooltip ----------
+  const tip = $('tip');
+  function showTip(evt, title, rows, host) {
+    tip.replaceChildren(el('b', null, title));
+    for (const [k, v] of rows) { const d = el('div'); d.append(el('span', null, k), el('span', null, v)); tip.append(d); }
+    tip.hidden = false;
+    const box = host.getBoundingClientRect(), panel = tip.parentElement.getBoundingClientRect();
+    let x = evt.clientX - panel.left + 14, y = evt.clientY - panel.top + 14;
+    if (x + 190 > panel.width) x -= 200;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  const hideTip = () => { tip.hidden = true; };
+
+  // ---------- KPIs ----------
+  function kpis(s) {
+    const ai = (s.detections.byLabel || []).filter((l) => /LLM|Agent|Browser|AI|Remote|Tunnel/i.test(l.label)).reduce((a, l) => a + l.count, 0);
+    const countries = (s.countries || []).filter((c) => c.devices > 0 && c.cc !== 'XX').length;
+    const items = [
+      ['Devices protected', fmt(s.devices.total), fmt(s.devices.active24h) + ' active today'],
+      ['Online now', fmt(s.devices.online), fmt(s.devices.learning) + ' still learning'],
+      ['Countries', fmt(countries), 'country level only'],
+      ['Detections', fmt(s.detections.total), fmt(s.detections.last24h) + ' in the last 24h'],
+      ['AI threats caught', fmt(ai), 'agents, LLMs, remote control'],
+      ['Confirmed malicious', fmt(s.collective.malicious), fmt(s.collective.swarms) + ' swarm alerts'],
+    ];
+    $('kpis').replaceChildren(...items.map(([label, v, small]) => { const k = el('div', 'kpi'); k.append(el('b', null, v), el('span', null, label), el('small', null, small)); return k; }));
+  }
+
+  // ---------- map ----------
+  function largestCenter(d) {
+    let best = null;
+    for (const part of d.split('M').filter(Boolean)) {
+      const nums = part.replace(/[LZ]/g, ' ').trim().split(/\s+/).map(Number);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i + 1 < nums.length; i += 2) {
+        x0 = Math.min(x0, nums[i]); x1 = Math.max(x1, nums[i]); y0 = Math.min(y0, nums[i + 1]); y1 = Math.max(y1, nums[i + 1]);
+      }
+      const area = (x1 - x0) * (y1 - y0);
+      if (!best || area > best.area) best = { area, x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    }
+    return best;
+  }
+
+  async function loadMap() {
+    try {
+      const txt = await (await fetch('world.svg')).text();
+      const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
+      const svg = document.importNode(doc.documentElement, true);
+      svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', 'World map of protected devices');
+      for (const p of svg.querySelectorAll('path')) {
+        const t = p.querySelector('title');
+        names[p.id] = t ? t.textContent : p.id.toUpperCase();
+        if (t) t.remove();
+        centers[p.id] = largestCenter(p.getAttribute('d'));
+        p.addEventListener('mousemove', (e) => {
+          const c = (stats?.countries || []).find((x) => x.cc.toLowerCase() === p.id) || { devices: 0, online: 0, detections: 0 };
+          showTip(e, flag(p.id) + ' ' + names[p.id], [['Devices', fmt(c.devices)], ['Online now', fmt(c.online)], ['Detections', fmt(c.detections)]], svg);
+        });
+        p.addEventListener('mouseleave', hideTip);
+      }
+      svg.append(svgEl('g', { id: 'pulses' }));
+      $('mapWrap').replaceChildren(svg);
+      mapReady = true;
+      const leg = $('mapLegend');
+      const ramp = el('span', 'ramp');
+      for (const c of RAMP.slice(1)) { const i = el('i'); i.style.background = c; ramp.append(i); }
+      const r1 = el('span'); r1.append('Fewer', ramp, 'More devices');
+      const r2 = el('span'); const sw = el('i', 'sw s-high'); sw.style.borderRadius = '50%'; r2.append(sw, 'Detection (24h)');
+      leg.replaceChildren(r1, r2);
+      if (stats) map(stats);
+    } catch (e) {
+      $('mapWrap').replaceChildren(el('div', 'map-loading', 'Map unavailable'));
+    }
+  }
+
+  function map(s) {
+    if (!mapReady) return;
+    const svg = $('mapWrap').querySelector('svg');
+    for (const p of svg.querySelectorAll('path')) p.style.fill = '';
+    for (const c of s.countries || []) {
+      const p = svg.getElementById ? svg.getElementById(c.cc.toLowerCase()) : null;
+      if (!p || !c.devices) continue;
+      const b = BUCKETS.findIndex(([lo, hi]) => c.devices >= lo && c.devices <= hi);
+      p.style.fill = RAMP[b + 1];
+    }
+    const g = svg.querySelector('#pulses');
+    g.replaceChildren();
+    const recent = {};
+    for (const e of s.recent || []) {
+      if (Date.now() - new Date(e.at) > 86400e3) continue;
+      const sev = SEV[e.severity] || 'low';
+      const k = (e.country || '').toLowerCase();
+      if (!recent[k] || sev === 'high') recent[k] = sev;
+    }
+    for (const [cc, sev] of Object.entries(recent)) {
+      const c = centers[cc];
+      if (!c) continue;
+      const col = SEVCOL[sev];
+      g.append(svgEl('circle', { class: 'pulse-ring', cx: c.x, cy: c.y, r: 6, style: 'stroke:' + col }));
+      g.append(svgEl('circle', { class: 'pulse', cx: c.x, cy: c.y, r: 3, style: 'fill:' + col }));
+    }
+    let empty = $('mapWrap').querySelector('.map-empty');
+    if (!s.devices.total) {
+      if (!empty) { empty = el('div', 'map-empty', 'Waiting for the first Mamochis to come online'); $('mapWrap').append(empty); }
+    } else if (empty) empty.remove();
+  }
+
+  // ---------- feed ----------
+  let feedKey = '';
+  function feed(s) {
+    const items = (s.recent || []).slice(0, 40);
+    const key = items.map((e) => e.at + e.label).join('|');
+    if (key === feedKey) { // refresh relative times only
+      for (const m of $('feed').querySelectorAll('[data-at]')) m.firstChild.textContent = ago(m.dataset.at);
+      return;
+    }
+    feedKey = key;
+    if (!items.length) { $('feed').replaceChildren(el('li', 'empty', 'No detections yet. When a Mamochi catches something, it shows up here within seconds.')); return; }
+    $('feed').replaceChildren(...items.map((e) => {
+      const li = el('li');
+      const mid = el('div');
+      const meta = el('div', 'meta');
+      meta.dataset.at = e.at;
+      meta.append(ago(e.at), ' · ' + country(e.country) + (e.os ? ' · ' + osName(e.os) : ''));
+      mid.append(el('div', 'what', e.label), meta);
+      li.append(el('span', 'flag', flag(e.country)), mid, el('span', 'chip ' + e.severity, e.severity));
+      return li;
+    }));
+  }
+
+  // ---------- daily chart ----------
+  function daily(s) {
+    const days = (s.daily || []).map((d) => {
+      const b = d.bySeverity || {};
+      return { date: d.date, high: (b.high || 0) + (b.critical || 0), med: b.medium || 0, low: (b.low || 0) + (b.info || 0) };
+    });
+    const host = $('daily');
+    const W = host.clientWidth || 400, H = host.clientHeight || 210, L = 30, B = 22, T = 6;
+    const max = Math.max(4, ...days.map((d) => d.high + d.med + d.low));
+    const step = Math.pow(10, Math.floor(Math.log10(max))) * (max / Math.pow(10, Math.floor(Math.log10(max))) > 5 ? 2 : 1);
+    const top = Math.ceil(max / step) * step;
+    const y = (v) => T + (H - T - B) * (1 - v / top);
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Detections per day for the last 14 days' });
+    const grid = svgEl('g', { class: 'grid' });
+    for (let v = 0; v <= top; v += step) {
+      grid.append(svgEl('line', { x1: L, x2: W, y1: y(v), y2: y(v) }));
+      const t = svgEl('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }); t.textContent = v; grid.append(t);
+    }
+    svg.append(grid);
+    const bw = (W - L) / days.length;
+    days.forEach((d, i) => {
+      const x = L + i * bw + bw * 0.18, w = bw * 0.64;
+      let acc = 0;
+      const segs = [['high', d.high], ['med', d.med], ['low', d.low]].filter(([, v]) => v > 0);
+      segs.forEach(([k, v], j) => {
+        const y0 = y(acc), y1 = y(acc + v);
+        const h = Math.max(1, y0 - y1 - (j < segs.length - 1 ? 2 : 0));
+        const isTop = j === segs.length - 1;
+        svg.append(svgEl('path', { d: roundTop(x, y1, w, h, isTop ? Math.min(4, h) : 0), fill: SEVCOL[k] }));
+        acc += v;
+      });
+      if (i % 2 === 1 || days.length <= 7) {
+        const t = svgEl('text', { x: x + w / 2, y: H - 6, 'text-anchor': 'middle' });
+        t.textContent = new Date(d.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+        svg.append(t);
+      }
+      const hit = svgEl('rect', { class: 'hit', x: L + i * bw, y: T, width: bw, height: H - T - B });
+      hit.addEventListener('mousemove', (e) => showTip(e, new Date(d.date + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }),
+        [[SEVNAME.high, fmt(d.high)], [SEVNAME.med, fmt(d.med)], [SEVNAME.low, fmt(d.low)], ['Total', fmt(d.high + d.med + d.low)]], svg));
+      hit.addEventListener('mouseleave', hideTip);
+      svg.append(hit);
+    });
+    host.replaceChildren(svg);
+    const tbl = $('dailyTable');
+    const head = el('tr'); for (const h of ['Date', 'High+', 'Medium', 'Low', 'Total']) head.append(el('th', null, h));
+    tbl.replaceChildren(head, ...days.map((d) => { const tr = el('tr'); for (const v of [d.date, d.high, d.med, d.low, d.high + d.med + d.low]) tr.append(el('td', null, String(v))); return tr; }));
+  }
+  function roundTop(x, y, w, h, r) {
+    return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+  }
+
+  // ---------- labels ----------
+  function labels(s) {
+    const ls = (s.detections.byLabel || []).slice(0, 8);
+    if (!ls.length) { $('labels').replaceChildren(el('div', 'empty', 'Nothing caught yet.')); return; }
+    const max = ls[0].count;
+    $('labels').replaceChildren(...ls.map((l) => {
+      const row = el('div', 'hbar');
+      const track = el('div', 'track'), fill = el('div', 'fill');
+      fill.style.width = Math.max(2, (100 * l.count) / max) + '%';
+      track.append(fill);
+      row.append(el('span', null, l.label), el('span', 'n', fmt(l.count)), track);
+      return row;
+    }));
+  }
+
+  // ---------- collective ----------
+  function collective(s) {
+    const c = s.collective;
+    const items = [['Confirmed malicious', c.malicious], ['Swarm alerts', c.swarms], ['Hashes tracked', c.tracked], ['Open findings', s.detections.open]];
+    $('coll').replaceChildren(...items.map(([k, v]) => { const d = el('div'); d.append(el('dt', null, k), el('dd', null, fmt(v))); return d; }));
+    $('root').textContent = c.root || '–';
+    $('collNote').textContent = `A file enters the feed after ${c.threshold} different Mamochis confirm it. One device reporting many times still counts once. The root can be anchored on Ethereum so anyone can check the list.`;
+  }
+
+  // ---------- loop ----------
+  function live() {
+    const ok = Date.now() - lastOK < 20000;
+    $('liveDot').className = 'dot' + (ok ? ' on' : '');
+    $('liveText').textContent = ok ? 'Live · updated ' + Math.round((Date.now() - lastOK) / 1000) + 's ago' : (lastOK ? 'Reconnecting…' : 'Connecting…');
+  }
+
+  async function refresh() {
+    try {
+      const r = await fetch('v1/stats', { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      stats = await r.json();
+      lastOK = Date.now();
+      kpis(stats); map(stats); feed(stats); daily(stats); labels(stats); collective(stats);
+    } catch (e) { /* keep last view */ }
+    live();
+  }
+
+  async function bot() {
+    try {
+      const h = await (await fetch('v1/health')).json();
+      if (h.bot) { const a = $('botLink'); a.href = 'https://t.me/' + encodeURIComponent(h.bot); a.hidden = false; a.rel = 'noopener'; }
+    } catch (e) { /* optional */ }
+  }
+
+  loadMap(); refresh(); bot();
+  setInterval(refresh, 5000);
+  setInterval(live, 1000);
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => stats && daily(stats), 150); });
+})();

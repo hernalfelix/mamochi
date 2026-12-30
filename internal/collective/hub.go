@@ -2,8 +2,6 @@ package collective
 
 import (
 	"encoding/json"
-	"io"
-	"net/http"
 	"os"
 	"regexp"
 	"sort"
@@ -116,38 +114,9 @@ func (h *HubStore) persist() {
 	}
 }
 
-// Handler serves the hub API.
-func (h *HubStore) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/feed", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(h.Feed(time.Now()))
-	})
-	mux.HandleFunc("POST /v1/reports", func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err != nil {
-			http.Error(w, "read error", http.StatusBadRequest)
-			return
-		}
-		rep, err := Verify(body, r.Header.Get("X-Mamochi-Signature"))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusUnauthorized)
-			return
-		}
-		if len(rep.Sightings) > 500 {
-			http.Error(w, "too many sightings in one report", http.StatusRequestEntityTooLarge)
-			return
-		}
-		n := h.Add(rep, time.Now())
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(map[string]int{"accepted": n})
-	})
-	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
-		h.mu.Lock()
-		n := len(h.Hashes)
-		h.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "hashes": n})
-	})
-	return mux
+// Size is how many hashes the store tracks.
+func (h *HubStore) Size() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.Hashes)
 }

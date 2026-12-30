@@ -3,8 +3,6 @@ package collective
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -62,47 +60,19 @@ func TestRejectsJunk(t *testing.T) {
 	}
 }
 
-func TestEndToEndSignedReportsAndFeed(t *testing.T) {
-	h := NewHub(filepath.Join(t.TempDir(), "hub.json"))
-	h.Threshold = 2
-	srv := httptest.NewServer(h.Handler())
-	defer srv.Close()
-
-	for i := 0; i < 2; i++ {
-		c := NewClient(srv.URL, key(t), filepath.Join(t.TempDir(), "feed.json"))
-		if err := c.Push([]Sighting{{SHA256: evil, Verdict: Malicious, Kind: "download"}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	c := NewClient(srv.URL, key(t), filepath.Join(t.TempDir(), "feed.json"))
-	if bad, _ := c.Verdict(evil); bad {
-		t.Fatal("no verdict before pulling")
-	}
-	if _, err := c.Pull(); err != nil {
-		t.Fatal(err)
-	}
-	if bad, n := c.Verdict(evil); !bad || n != 2 {
-		t.Fatalf("expected verdict from 2 devices, got %v %d", bad, n)
-	}
-	// The cache survives a restart.
-	again := NewClient(srv.URL, key(t), c.Cache)
-	if bad, _ := again.Verdict(evil); !bad {
-		t.Fatal("cached feed should load on start")
-	}
-	// Persisted hub reloads its state.
-	if reloaded := NewHub(h.Path); len(reloaded.Hashes) != 1 {
-		t.Fatal("hub state should persist")
-	}
-}
-
-func TestForgedSignatureRejected(t *testing.T) {
+func TestSealOpen(t *testing.T) {
 	k := key(t)
-	body, sig, _ := Sign(k, Report{Sightings: []Sighting{{SHA256: evil, Verdict: Malicious}}})
-	tampered := []byte(strings.Replace(string(body), evil, strings.Repeat("b", 64), 1))
-	if _, err := Verify(tampered, sig); err == nil {
-		t.Fatal("tampered report must not verify")
+	body, sig, _ := Seal(k, Report{Sightings: []Sighting{{SHA256: evil, Verdict: Malicious}}})
+	var r Report
+	dev, err := Open(body, sig, time.Now(), &r)
+	if err != nil || dev != DeviceID(k) || len(r.Sightings) != 1 {
+		t.Fatalf("open failed: %v %s %+v", err, dev, r)
 	}
-	if _, err := Verify(body, sig); err != nil {
-		t.Fatal(err)
+	tampered := []byte(strings.Replace(string(body), evil, strings.Repeat("b", 64), 1))
+	if _, err := Open(tampered, sig, time.Now(), nil); err == nil {
+		t.Fatal("tampered message must not verify")
+	}
+	if _, err := Open(body, sig, time.Now().Add(time.Hour), nil); err == nil {
+		t.Fatal("old messages must be rejected")
 	}
 }

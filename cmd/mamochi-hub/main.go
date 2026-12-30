@@ -1,26 +1,64 @@
-// Command mamochi-hub runs a collective hub: it accepts signed sightings
-// from Mamochis and publishes the shared feed.
+// Command mamochi-hub runs the central Mamochi service: device linking and
+// the Telegram bot, the collective threat feed, public statistics and the
+// threat map website.
 package main
 
 import (
 	"flag"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
-	"github.com/hernalfelix/mamochi/internal/collective"
+	"github.com/hernalfelix/mamochi/internal/hub"
 )
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:7314", "listen address")
-	data := flag.String("data", "hub.json", "file that stores reports")
+	data := flag.String("data", "hub.json", "state file")
 	threshold := flag.Int("threshold", 3, "distinct devices needed to publish a malicious hash")
 	swarm := flag.Int("swarm", 5, "distinct devices that make a new hash a possible swarm")
+	tokenEnv := flag.String("token-env", "MAMOCHI_BOT_TOKEN", "environment variable holding the Telegram bot token")
+	site := flag.String("site", "", "public URL of the threat map, linked from the bot")
+	cf := flag.Bool("cloudflare", false, "trust Cloudflare's CF-IPCountry header for device countries")
 	flag.Parse()
 
-	h := collective.NewHub(*data)
-	h.Threshold, h.SwarmDevices = *threshold, *swarm
-	srv := &http.Server{Addr: *addr, Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
-	log.Printf("mamochi-hub listening on %s (threshold %d, swarm %d)", *addr, h.Threshold, h.SwarmDevices)
-	log.Fatal(srv.ListenAndServe())
+	store, err := hub.Open(*data)
+	if err != nil {
+		log.Fatal(err)
+	}
+	store.Hashes.Threshold, store.Hashes.SwarmDevices = *threshold, *swarm
+	srv := &hub.Server{Store: store, TrustCountryHeader: *cf}
+
+	stop := make(chan struct{})
+	if token := os.Getenv(*tokenEnv); token != "" {
+		bot, err := hub.NewBot(token, store)
+		if err != nil {
+			log.Fatalf("telegram bot: %v", err)
+		}
+		bot.Site = *site
+		srv.Bot = bot
+		go bot.Poll(stop)
+		log.Printf("telegram bot @%s ready", bot.Username)
+	} else {
+		log.Printf("no %s set; running without the Telegram bot", *tokenEnv)
+	}
+	go store.SaveLoop(stop)
+
+	hs := &http.Server{Addr: *addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
+	go func() {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+		<-sig
+		close(stop)
+		_ = store.Save()
+		_ = hs.Close()
+	}()
+	log.Printf("mamochi-hub listening on %s", *addr)
+	if err := hs.ListenAndServe(); err != http.ErrServerClosed {
+		log.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
 }

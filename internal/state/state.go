@@ -18,21 +18,16 @@ import (
 
 // Config is user-editable settings.
 type Config struct {
-	// HubURL is the collective server. Empty disables the collective.
+	// HubURL is the Mamochi hub: Telegram alerts, the shared threat feed and
+	// anonymous statistics. Empty keeps Mamochi fully offline.
 	HubURL string `json:"hubUrl"`
 	// ShareSightings sends hashes of new programs and downloads to the
 	// collective so swarms can be spotted. Hashes only, never files.
 	ShareSightings bool `json:"shareSightings"`
-	// TelegramToken is the user's own bot token from @BotFather.
-	TelegramToken string `json:"telegramToken,omitempty"`
-	// TelegramChat is the paired chat; only this chat can control Mamochi.
-	TelegramChat int64 `json:"telegramChat,omitempty"`
-	// PairCode is a one-time code to pair a Telegram chat.
-	PairCode string `json:"pairCode,omitempty"`
+	// Offline is set when the user turned the hub off on purpose.
+	Offline bool `json:"offline,omitempty"`
 	// IntervalSeconds between scans in watch mode.
 	IntervalSeconds int `json:"intervalSeconds"`
-	// NotifyAt is the lowest severity sent to Telegram.
-	NotifyAt detect.Severity `json:"notifyAt"`
 }
 
 // Report is the latest scan result.
@@ -75,7 +70,7 @@ func (d Dir) Feed() string { return d.path("feed.json") }
 
 // LoadConfig reads settings, creating defaults on first run.
 func (d Dir) LoadConfig() (Config, error) {
-	c := Config{IntervalSeconds: 60, NotifyAt: detect.Medium}
+	c := Config{IntervalSeconds: 60}
 	err := readJSON(d.path("config.json"), &c)
 	if errors.Is(err, os.ErrNotExist) {
 		return c, d.SaveConfig(c)
