@@ -80,6 +80,7 @@ type Manager struct {
 	geoBy   map[string]map[string]int // map class -> country -> indicators
 	events  []GeoEvent                // newest last
 	batches []batch
+	days    []DayPoint
 }
 
 // Map classes.
@@ -181,6 +182,7 @@ func (m *Manager) LoadCache() {
 	if m.Dir == "" {
 		return
 	}
+	m.loadHistory()
 	for _, s := range m.Sources {
 		p := m.cachePath(s.ID)
 		st, err := os.Stat(p)
@@ -403,6 +405,7 @@ func (m *Manager) rebuild() {
 
 	m.mu.Lock()
 	m.geoBy = geoBy
+	m.recordDayLocked(time.Now())
 	m.ips, m.nets, m.domains, m.dhashes, m.addrs, m.hashes = ips, nets, domains, dh, addrs, hashes
 	m.feed, m.feedETag = body, `"`+hex.EncodeToString(sum[:8])+`"`
 	m.mu.Unlock()

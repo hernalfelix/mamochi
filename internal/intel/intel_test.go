@@ -131,3 +131,25 @@ func TestMapByCountry(t *testing.T) {
 }
 
 func fmtJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+func TestHistory(t *testing.T) {
+	dir := t.TempDir()
+	m := NewManager(dir, DefaultSources())
+	db, _ := geo.Load(strings.NewReader("1.0.0.0,1.0.0.255,AU\n"))
+	m.Geo = db
+	m.Set("cins", Parsed{Items: []string{"1.0.0.1", "1.0.0.2"}})
+	m.Set("cisa-kev", Parsed{Total: 2, Vulns: []Vuln{{CVE: "CVE-1", Vendor: "Acme", Added: time.Now().Format("2006-01-02"), Ransomware: true}, {CVE: "CVE-2", Vendor: "Acme", Added: "2001-01-01"}}})
+	h := m.History()
+	if len(h.Days) != 1 || h.Days[0].Attack != 2 || h.Days[0].ByCountry["AU"][0] != 2 {
+		t.Fatalf("days: %+v", h.Days)
+	}
+	if len(h.KEVMonthly) != 1 || h.KEVMonthly[0].Ransomware != 1 || h.KEVVendors[0].Count != 2 {
+		t.Fatalf("kev: %+v %+v", h.KEVMonthly, h.KEVVendors)
+	}
+	// History survives a restart.
+	m2 := NewManager(dir, DefaultSources())
+	m2.LoadCache()
+	if len(m2.History().Days) != 1 {
+		t.Fatal("history not persisted")
+	}
+}

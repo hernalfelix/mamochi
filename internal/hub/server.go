@@ -117,11 +117,24 @@ func (s *Server) botName() string {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	site, _ := fs.Sub(webFS, "web")
-	mux.Handle("GET /", http.FileServerFS(site))
+	mux.Handle("GET /", siteHandler(site))
 	if s.Downloads != "" {
 		mux.Handle("GET /download/", http.StripPrefix("/download/", http.FileServer(http.Dir(s.Downloads))))
 	}
 
+	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		out := struct {
+			intel.History
+			Detections any `json:"detections"`
+		}{}
+		if s.Intel != nil {
+			out.History = s.Intel.History()
+		}
+		out.Detections = s.Store.Stats(time.Now()).Daily
+		writeJSON(w, out)
+	})
 	mux.HandleFunc("GET /v1/feed", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.Store.Hashes.Feed(time.Now()))
 	})

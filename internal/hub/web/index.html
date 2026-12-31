@@ -15,28 +15,55 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://mamochi.tech/og.jpg">
 <meta name="theme-color" content="#0b0820">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=__V__">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="./"><img src="mark.png" alt="" width="44" height="44"><span>Mamochi</span><em>Decentralized AI Guardian</em></a>
+  <a class="brand" href="./"><img src="mark.png" alt="" width="40" height="40"><span>Mamochi</span><em>Decentralized AI Guardian</em></a>
   <div class="live"><span class="dot" id="liveDot"></span><span id="liveText">Connecting…</span></div>
-  <nav>
+  <button class="menu-btn" id="menuBtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><span></span><span></span><span></span></button>
+  <nav id="nav">
+    <a href="#map">Live map</a>
     <a href="#check">Check</a>
     <a href="#intel">Threat intel</a>
-    <a href="#how">How it works</a>
+    <a href="docs.html">Docs</a>
     <a href="https://github.com/hernalfelix/mamochi" rel="noopener">GitHub</a>
-    <a class="cta" id="botLink" href="#install" hidden>Open the bot</a>
+    <a id="xLink" href="#" rel="noopener" hidden>X</a>
+    <a class="cta" href="#install">Get Mamochi</a>
   </nav>
 </header>
+
+<section class="command" id="map" aria-label="Live global threat map">
+  <div class="cmd-map" id="mapWrap"><div class="map-loading">Loading the live threat map…</div></div>
+  <div class="cmd-top">
+    <div class="cmd-title">
+      <p class="eyebrow">Live · decentralized AI guardian</p>
+      <h1>The world's threats, live.<span>One immune system, run by everyone it protects.</span></h1>
+    </div>
+    <div class="modes" id="mapModes" role="group" aria-label="Map mode"></div>
+    <p class="cmd-sub" id="mapSub"></p>
+  </div>
+  <div class="map-exploits" id="mapExploits" hidden></div>
+  <aside class="cmd-panel" id="panel" aria-live="polite"></aside>
+  <div class="cmd-bottom">
+    <div class="map-ticker" id="mapTicker" aria-live="off"></div>
+    <div class="legend" id="mapLegend"></div>
+    <div class="zoom" role="group" aria-label="Zoom">
+      <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
+      <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
+      <button type="button" id="zoomReset" aria-label="Show the whole world">⤢</button>
+    </div>
+  </div>
+  <div class="tip" id="tip" role="tooltip" hidden></div>
+</section>
 
 <main>
   <section class="hero">
     <div class="hero-copy">
       <p class="eyebrow">Decentralized AI guardian · $MOCHI</p>
-      <h1>One immune system,<br>run by everyone it protects.</h1>
+      <h2 class="hero-h">Protection that gets stronger with every person who joins.</h2>
       <p class="lede">Rogue AI agents, infostealers, wallet drainers and malware move faster than any single company. Mamochi runs on your own computer, learns what normal looks like, and shares what it catches with every other Mamochi. No central antivirus vendor. Just people protecting each other.</p>
-      <div class="hero-cta"><a class="btn" href="#install">Protect my computer</a><a class="btn ghost" href="#check">Check a link</a></div>
+      <div class="hero-cta"><a class="btn" href="#install">Protect my computer</a><a class="btn ghost" href="#check">Check a link</a><a class="btn ghost" id="botLink" href="#install" hidden>Open the bot</a></div>
     </div>
     <form class="check" id="check" autocomplete="off">
       <label for="q"><b>Check anything</b><span>A link, domain, wallet address, IP or file hash (sha256)</span></label>
@@ -48,21 +75,7 @@
 
   <section class="kpis" id="kpis" aria-label="Key numbers"></section>
 
-  <section class="grid-main">
-    <article class="panel map-panel">
-      <div class="panel-head">
-        <div><h2>Global threat map</h2><p class="sub" id="mapSub">Hosts attacking, scanning and brute forcing others right now, by country</p></div>
-        <div class="legend" id="mapLegend"></div>
-      </div>
-      <div class="modes" id="mapModes" role="group" aria-label="Map mode"></div>
-      <div class="map-stage">
-        <div class="map-wrap" id="mapWrap"><div class="map-loading">Loading map…</div></div>
-        <div class="map-exploits" id="mapExploits" hidden></div>
-        <div class="map-ticker" id="mapTicker" aria-live="off"></div>
-      </div>
-      <div class="tip" id="tip" role="tooltip" hidden></div>
-    </article>
-
+  <section class="grid-main single">
     <article class="panel feed-panel">
       <div class="panel-head"><div><h2>Live detections</h2><p class="sub">Anonymous: kind, severity, country</p></div></div>
       <ol class="feed" id="feed"></ol>
@@ -153,6 +166,6 @@ mamochi install      # start at every login</code></pre>
   <span>Map: <a href="https://github.com/VictorCazanave/svg-maps" rel="noopener">svg-maps/world</a>, based on MapSVG, CC BY 4.0</span>
   <span><a href="https://db-ip.com" rel="noopener">IP Geolocation by DB-IP</a>, CC BY 4.0</span>
 </footer>
-<script src="app.js"></script>
+<script src="app.js?v=__V__"></script>
 </body>
 </html>
