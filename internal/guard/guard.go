@@ -249,6 +249,14 @@ func (g *Guard) Act(id string, action detect.Action) (string, error) {
 		delete(b.Autoruns, f.Change.Key)
 		msg = "Startup entry disabled. Restore with: mamochi restore " + rec.ID
 		confirmedBad = true
+	case detect.Update:
+		if f.Update == nil {
+			return "", fmt.Errorf("nothing to update")
+		}
+		if msg, err = respond.Update(f.Update.Source, f.Update.ID); err != nil {
+			return "", err
+		}
+		g.softwareAt = time.Time{} // re-read the inventory on the next scan
 	default:
 		return "", fmt.Errorf("%s needs a person: open %s and check it", action, f.Path)
 	}

@@ -45,27 +45,32 @@ func run(name string, args ...string) []byte {
 
 func linux() []detect.Software {
 	var out []detect.Software
-	add := func(b []byte) {
+	add := func(b []byte, src string) {
 		sc := bufio.NewScanner(bytes.NewReader(b))
 		for sc.Scan() {
 			name, ver, _ := strings.Cut(sc.Text(), "\t")
 			if name != "" {
-				out = append(out, detect.Software{Name: name, Version: ver})
+				out = append(out, detect.Software{Name: name, Version: ver, ID: name, Source: src})
 			}
 		}
 	}
-	add(run("dpkg-query", "-W", "-f=${Package}\t${Version}\n"))
+	add(run("dpkg-query", "-W", "-f=${Package}\t${Version}\n"), "dpkg")
 	if len(out) == 0 {
-		add(run("rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}\n"))
+		add(run("rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}\n"), "rpm")
 	}
-	if b := run("flatpak", "list", "--app", "--columns=name,version"); b != nil {
-		add(b)
+	if b := run("flatpak", "list", "--app", "--columns=name,version,application"); b != nil {
+		sc := bufio.NewScanner(bytes.NewReader(b))
+		for sc.Scan() {
+			if f := strings.Split(sc.Text(), "\t"); len(f) == 3 && f[0] != "" {
+				out = append(out, detect.Software{Name: f[0], Version: f[1], ID: f[2], Source: "flatpak"})
+			}
+		}
 	}
 	if b := run("snap", "list"); b != nil {
 		sc := bufio.NewScanner(bytes.NewReader(b))
 		for sc.Scan() {
 			if f := strings.Fields(sc.Text()); len(f) >= 2 && f[0] != "Name" {
-				out = append(out, detect.Software{Name: f[0], Version: f[1]})
+				out = append(out, detect.Software{Name: f[0], Version: f[1], ID: f[0], Source: "snap"})
 			}
 		}
 	}
@@ -78,7 +83,7 @@ func darwin() []detect.Software {
 	for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
 		apps, _ := filepath.Glob(filepath.Join(dir, "*.app"))
 		for _, a := range apps {
-			s := detect.Software{Name: strings.TrimSuffix(filepath.Base(a), ".app")}
+			s := detect.Software{Name: strings.TrimSuffix(filepath.Base(a), ".app"), Source: "mac"}
 			s.Version = plistVersion(filepath.Join(a, "Contents", "Info.plist"))
 			out = append(out, s)
 		}
@@ -134,6 +139,7 @@ func parseReg(b []byte) []detect.Software {
 	var cur detect.Software
 	flush := func() {
 		if cur.Name != "" {
+			cur.ID, cur.Source = cur.Name, "windows"
 			out = append(out, cur)
 		}
 		cur = detect.Software{}

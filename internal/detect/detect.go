@@ -52,6 +52,7 @@ const (
 	Kill       Action = "kill"
 	Disable    Action = "disable"
 	Review     Action = "review"
+	Update     Action = "update"
 )
 
 // Finding is one thing Mamochi wants the user to know about.
@@ -65,6 +66,7 @@ type Finding struct {
 	Path     string          `json:"path,omitempty"`
 	PID      int32           `json:"pid,omitempty"`
 	Category string          `json:"category,omitempty"`
+	Update   *Software       `json:"update,omitempty"` // program to update, for exploited software
 	Change   baseline.Change `json:"change"`
 }
 
