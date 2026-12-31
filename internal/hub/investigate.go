@@ -184,7 +184,7 @@ func (b *Bot) deliverInvestigation(inv *Investigation, r InvestigationResult) {
 // fixRemedies are the actions "Fix with Mochi" may run. They are the
 // agent's own built-in, reversible-or-contained responses; the AI only picks
 // one of them and the user still has to tap.
-var fixRemedies = map[string]string{"quarantine": "quarantine the file", "kill": "stop the process", "disable": "disable the startup entry", "update": "update the app"}
+var fixRemedies = map[string]string{"quarantine": "quarantine the file", "kill": "stop the process", "disable": "disable the startup entry", "update": "update the app", "block": "block the IP in the firewall"}
 
 func fixesFor(actions []string) []string {
 	var out []string

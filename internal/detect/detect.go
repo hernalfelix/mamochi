@@ -53,6 +53,7 @@ const (
 	Disable    Action = "disable"
 	Review     Action = "review"
 	Update     Action = "update"
+	Block      Action = "block"
 )
 
 // Finding is one thing Mamochi wants the user to know about.

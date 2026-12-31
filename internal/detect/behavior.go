@@ -74,12 +74,12 @@ func Behavior(s sensor.Snapshot, intel Intel, trusted map[string]string) []Findi
 				f.Severity = High
 			}
 			f.Why = []string{c.Remote + " is listed by " + v.Source + " (" + v.Detail + ") and is connected to a service on this device."}
-			f.Actions = []Action{Trust, Review}
+			f.Actions = []Action{Block, Trust, Review}
 		} else {
 			f.Title = name + " is connected to a known malicious server"
 			f.Severity = sev
 			f.Why = []string{c.Remote + " is listed by " + v.Source + " as " + v.Detail + ".", "Malware connects to servers like this to receive commands and send out stolen data."}
-			f.Actions = []Action{Trust, Kill, Quarantine}
+			f.Actions = []Action{Trust, Kill, Block, Quarantine}
 		}
 		add(f)
 	}

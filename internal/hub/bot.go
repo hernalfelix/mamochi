@@ -103,7 +103,7 @@ func (b *Bot) Send(chat int64, text string, rows [][]Button) {
 }
 
 var actionLabel = map[string]string{
-	"trust": "✅ It is fine", "kill": "⛔ Stop it", "quarantine": "🧺 Quarantine", "disable": "🚫 Disable", "update": "⬆️ Update now",
+	"trust": "✅ It is fine", "kill": "⛔ Stop it", "quarantine": "🧺 Quarantine", "disable": "🚫 Disable", "update": "⬆️ Update now", "block": "🧱 Block IP",
 }
 
 var sevIcon = map[string]string{"info": "🔹", "low": "🔹", "medium": "🟠", "high": "🔴", "critical": "🚨"}

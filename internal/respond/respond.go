@@ -85,6 +85,12 @@ func (v Vault) Restore(id string) (Record, error) {
 		if r.ID != id {
 			continue
 		}
+		if r.Kind == "block" {
+			if err := unblock(r); err != nil {
+				return Record{}, err
+			}
+			return r, v.save(append(rs[:i:i], rs[i+1:]...))
+		}
 		if _, err := os.Lstat(r.Original); err == nil {
 			return Record{}, fmt.Errorf("%s exists again; move it away before restoring", r.Original)
 		}

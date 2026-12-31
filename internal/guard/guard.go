@@ -249,6 +249,15 @@ func (g *Guard) Act(id string, action detect.Action) (string, error) {
 		delete(b.Autoruns, f.Change.Key)
 		msg = "Startup entry disabled. Restore with: mamochi restore " + rec.ID
 		confirmedBad = true
+	case detect.Block:
+		if f.Change.Conn == nil {
+			return "", fmt.Errorf("finding has no address to block")
+		}
+		rec, err := vault.Block(f.Change.Conn.Remote, f.Title)
+		if err != nil {
+			return "", err
+		}
+		msg = "Blocked " + rec.Original + " in the firewall. Undo with: mamochi restore " + rec.ID
 	case detect.Update:
 		if f.Update == nil {
 			return "", fmt.Errorf("nothing to update")
