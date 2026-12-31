@@ -12,6 +12,7 @@ import (
 	"github.com/hernalfelix/mamochi/internal/collective"
 	"github.com/hernalfelix/mamochi/internal/detect"
 	"github.com/hernalfelix/mamochi/internal/respond"
+	"github.com/hernalfelix/mamochi/internal/rootkit"
 	"github.com/hernalfelix/mamochi/internal/sensor"
 	"github.com/hernalfelix/mamochi/internal/state"
 )
@@ -24,6 +25,31 @@ type Guard struct {
 	Options sensor.Options
 	// Collect is replaceable in tests.
 	Collect func(sensor.Options) sensor.Snapshot
+	// Rootkit is replaceable in tests; nil uses rootkit.Check.
+	Rootkit func() []detect.Finding
+
+	rootkitAt    time.Time
+	rootkitFound []detect.Finding
+}
+
+// rootkitEvery limits the (relatively costly) rootkit sweep.
+const rootkitEvery = 15 * time.Minute
+
+func (g *Guard) rootkitFindings(trusted map[string]string) []detect.Finding {
+	if g.rootkitAt.IsZero() || time.Since(g.rootkitAt) >= rootkitEvery {
+		check := g.Rootkit
+		if check == nil {
+			check = rootkit.Check
+		}
+		g.rootkitFound, g.rootkitAt = check(), time.Now()
+	}
+	var out []detect.Finding
+	for _, f := range g.rootkitFound {
+		if _, ok := trusted[f.ID]; !ok {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // Open loads settings and the collective cache.
@@ -80,6 +106,7 @@ func (g *Guard) Scan() (state.Report, error) {
 		g.enrich(r.Findings)
 		r.Findings = append(r.Findings, detect.Behavior(snap, g.Intel, b.Trusted)...)
 		r.Findings = append(r.Findings, g.malwareFindings(b)...)
+		r.Findings = append(r.Findings, g.rootkitFindings(b.Trusted)...)
 		sortFindings(r.Findings)
 		b.Scans++
 	}

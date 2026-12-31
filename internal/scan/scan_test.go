@@ -131,3 +131,21 @@ func TestSkipsQuarantineVault(t *testing.T) {
 		t.Fatalf("quarantined files must not be reported again: %+v", res)
 	}
 }
+
+func TestAIHackToolFiles(t *testing.T) {
+	dir := t.TempDir()
+	artex := filepath.Join(dir, "artex")
+	_ = os.WriteFile(artex, []byte("\x7fELF...go.buildid...path\tgithub.com/Autumn-27/artex/cmd/artex\nmod\tgithub.com/Autumn-27/artex\t(devel)"), 0o755)
+	env := filepath.Join(dir, ".env")
+	_ = os.WriteFile(env, []byte("ARTEX_BIND_ADDR=0.0.0.0:8080\nARTEX_RUNNER_TOKEN=abc\n"), 0o600)
+	for _, p := range []string{artex, env} {
+		r, err := File(p, nil, Options{})
+		if err != nil || !strings.Contains(rules(r), "HackTool.AI.ARTEX") {
+			t.Fatalf("%s: %+v %v", p, r, err)
+		}
+	}
+	// Mamochi's own rule source must not match itself.
+	if r, _ := File("rules.go", nil, Options{}); strings.Contains(rules(r), "HackTool") {
+		t.Fatalf("rules.go matched its own hack tool rules: %s", rules(r))
+	}
+}

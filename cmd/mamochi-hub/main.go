@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/hernalfelix/mamochi/internal/geo"
 	"github.com/hernalfelix/mamochi/internal/hub"
 	"github.com/hernalfelix/mamochi/internal/intel"
 )
@@ -38,8 +39,10 @@ func main() {
 	stop := make(chan struct{})
 	if *intelDir != "" {
 		m := intel.NewManager(*intelDir, intel.DefaultSources())
+		m.Geo = &geo.DB{}
 		m.LoadCache()
 		srv.Intel = m
+		go m.Geo.Keep(*intelDir, m.HTTP, stop, m.Rebuild)
 		go m.Run(stop)
 	}
 	if token := os.Getenv(*tokenEnv); token != "" {

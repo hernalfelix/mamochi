@@ -145,6 +145,7 @@ func Behavior(s sensor.Snapshot, intel Intel, trusted map[string]string) []Findi
 			add(f)
 		}
 	}
+	hackBehavior(s, byPID, add)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Severity > out[j].Severity })
 	return out
 }

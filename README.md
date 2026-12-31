@@ -32,6 +32,8 @@ drainers.
 | AI tools | MCP servers added to Claude, Cursor, Windsurf, VS Code or Zed, especially ones that run shell commands, fetch scripts or point at raw IPs; uncensored and large local models |
 | Browser extensions | fake MetaMask, Phantom, Coinbase, Trust or Rabby wallets, sideloaded extensions, extensions with debugger, clipboard, proxy or all-sites access |
 | Behaviour | AI agents spawning shells, bursts of shell commands, programs reading browser passwords, SSH keys or wallet vaults, reverse shells, crypto miners |
+| AI hacking frameworks | ARTEX and its forks, PentAGI, HexStrike AI, Strix, CAI, PentestGPT and Villager running or on disk, and any AI agent that launches attack tools such as nmap, sqlmap, nuclei, hydra or Metasploit |
+| Rootkits (Linux) | processes hidden from the process list, kernel modules hidden from the module list, known rootkit modules (Diamorphine, Reptile, Suterusu, ...), `ld.so.preload` library hijacks and rootkit files |
 | Network | connections to botnet command servers, hijacked networks and known attackers from trusted intel feeds |
 | File integrity | every file in folders you protect (`mamochi protect FOLDER`): changes, new files and deletions |
 

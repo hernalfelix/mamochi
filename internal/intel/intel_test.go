@@ -1,10 +1,13 @@
 package intel
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hernalfelix/mamochi/internal/collective"
+	"github.com/hernalfelix/mamochi/internal/geo"
 )
 
 func TestParsers(t *testing.T) {
@@ -76,3 +79,55 @@ func TestLookupAndPrefix(t *testing.T) {
 		t.Fatalf("indicator count: %d", sum.Indicators)
 	}
 }
+
+func TestMapEvents(t *testing.T) {
+	m := NewManager("", DefaultSources())
+	m.Geo = &geo.DB{}
+	// Without a geo database there is no map, and nothing breaks.
+	m.Set("cins", Parsed{Items: []string{"1.0.0.1"}})
+	if m.Summarize().Map != nil {
+		t.Fatal("no map without geo data")
+	}
+	var cins Source
+	for _, s := range m.Sources {
+		if s.ID == "cins" {
+			cins = s
+		}
+	}
+	m.noteNew(cins, nil, []string{"1.0.0.1"}, time.Now())
+	if len(m.events) != 0 {
+		t.Fatal("a first download is not news")
+	}
+}
+
+func TestMapByCountry(t *testing.T) {
+	m := NewManager("", DefaultSources())
+	db, err := geo.Load(strings.NewReader("1.0.0.0,1.0.0.255,AU\n2.0.0.0,2.0.0.255,FR\n3.0.0.0,3.0.0.255,US\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Geo = db
+	m.Set("cins", Parsed{Items: []string{"1.0.0.1", "1.0.0.2", "9.9.9.9"}})
+	m.Set("feodo", Parsed{Items: []string{"2.0.0.5"}})
+	m.Set("spamhaus-drop", Parsed{Items: []string{"3.0.0.0/24"}})
+	ms := m.Summarize().Map
+	if ms == nil || ms.ByCountry[MapAttack]["AU"] != 2 || ms.ByCountry[MapBotnet]["FR"] != 1 || ms.ByCountry[MapBotnet]["US"] != 1 || ms.Attribution == "" {
+		t.Fatalf("unexpected map: %+v", ms)
+	}
+	var cins Source
+	for _, s := range m.Sources {
+		if s.ID == "cins" {
+			cins = s
+		}
+	}
+	m.noteNew(cins, []string{"1.0.0.1"}, []string{"1.0.0.1", "1.0.0.9", "2.0.0.7"}, time.Now())
+	ms = m.Summarize().Map
+	if ms.Added24h[MapAttack] != 2 || len(ms.Recent) != 2 || ms.Recent[0].CC != "AU" || ms.Recent[1].CC != "FR" {
+		t.Fatalf("new listings: %+v", ms)
+	}
+	if strings.Contains(fmtJSON(ms), "1.0.0.9") {
+		t.Fatal("addresses must never be published")
+	}
+}
+
+func fmtJSON(v any) string { b, _ := json.Marshal(v); return string(b) }

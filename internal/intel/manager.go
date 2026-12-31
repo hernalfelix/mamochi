@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/hernalfelix/mamochi/internal/collective"
+	"github.com/hernalfelix/mamochi/internal/geo"
 )
 
 // SourceStatus is the public state of one source.
@@ -73,6 +74,88 @@ type Manager struct {
 	hashes   map[string]hashRef
 	feed     []byte
 	feedETag string
+
+	// Geo, when set, places IP indicators on the public map.
+	Geo     *geo.DB
+	geoBy   map[string]map[string]int // map class -> country -> indicators
+	events  []GeoEvent                // newest last
+	batches []batch
+}
+
+// Map classes.
+const (
+	MapAttack = "attack" // hosts attacking, scanning or brute forcing others
+	MapBotnet = "botnet" // botnet command servers and criminal networks
+)
+
+// GeoEvent is one newly listed indicator, reduced to its country. Addresses
+// are never published.
+type GeoEvent struct {
+	At     time.Time `json:"at"`
+	CC     string    `json:"cc"`
+	Class  string    `json:"class"`
+	Source string    `json:"source"`
+}
+
+type batch struct {
+	at    time.Time
+	class string
+	added int
+}
+
+const maxEvents = 600
+
+func mapClass(s Source) string {
+	switch {
+	case s.Kind == KindCIDR || (s.Kind == KindIP && s.Severity == "critical"):
+		return MapBotnet
+	case s.Kind == KindIP:
+		return MapAttack
+	}
+	return ""
+}
+
+// noteNew records indicators that were not in the previous download.
+func (m *Manager) noteNew(s Source, old, cur []string, at time.Time) {
+	class := mapClass(s)
+	if class == "" || len(old) == 0 {
+		return
+	}
+	seen := make(map[string]struct{}, len(old))
+	for _, x := range old {
+		seen[x] = struct{}{}
+	}
+	var added []string
+	for _, x := range cur {
+		if _, ok := seen[x]; !ok {
+			added = append(added, x)
+		}
+	}
+	if len(added) == 0 {
+		return
+	}
+	// Keep an even sample so one big refresh does not flood the map.
+	step := 1
+	if len(added) > 150 {
+		step = len(added) / 150
+	}
+	var evs []GeoEvent
+	for i := 0; i < len(added); i += step {
+		if cc := m.Geo.CountryOf(added[i]); cc != "" {
+			evs = append(evs, GeoEvent{At: at.UTC(), CC: cc, Class: class, Source: s.Name})
+		}
+	}
+	m.mu.Lock()
+	m.events = append(m.events, evs...)
+	if len(m.events) > maxEvents {
+		m.events = append([]GeoEvent(nil), m.events[len(m.events)-maxEvents:]...)
+	}
+	m.batches = append(m.batches, batch{at, class, len(added)})
+	cut := at.Add(-24 * time.Hour)
+	for len(m.batches) > 0 && m.batches[0].at.Before(cut) {
+		m.batches = m.batches[1:]
+	}
+	m.mu.Unlock()
 }
 
 type netEntry struct {
@@ -206,9 +289,15 @@ func (m *Manager) refresh(s Source) error {
 			_ = os.Rename(tmp, m.cachePath(s.ID))
 		}
 	}
+	now := time.Now()
 	m.mu.Lock()
-	m.data[s.ID] = &loaded{src: s, parsed: parsed, updated: time.Now()}
+	var old []string
+	if l := m.data[s.ID]; l != nil {
+		old = l.parsed.Items
+	}
+	m.data[s.ID] = &loaded{src: s, parsed: parsed, updated: now}
 	m.mu.Unlock()
+	m.noteNew(s, old, parsed.Items, now)
 	return nil
 }
 
@@ -297,11 +386,30 @@ func (m *Manager) rebuild() {
 	body, _ := json.Marshal(feed)
 	sum := sha256.Sum256(body)
 
+	var geoBy map[string]map[string]int
+	if m.Geo.Ready() {
+		geoBy = map[string]map[string]int{MapAttack: {}, MapBotnet: {}}
+		for ip, i := range ips {
+			if cc := m.Geo.CountryOf(ip); cc != "" {
+				geoBy[mapClass(m.Sources[i])][cc]++
+			}
+		}
+		for _, n := range nets {
+			if cc := m.Geo.Country(n.p.Addr()); cc != "" {
+				geoBy[MapBotnet][cc]++
+			}
+		}
+	}
+
 	m.mu.Lock()
+	m.geoBy = geoBy
 	m.ips, m.nets, m.domains, m.dhashes, m.addrs, m.hashes = ips, nets, domains, dh, addrs, hashes
 	m.feed, m.feedETag = body, `"`+hex.EncodeToString(sum[:8])+`"`
 	m.mu.Unlock()
 }
+
+// Rebuild recomputes indexes, for example after the geo database loads.
+func (m *Manager) Rebuild() { m.rebuild() }
 
 // Feed returns the device feed and its ETag.
 func (m *Manager) Feed() ([]byte, string) {
@@ -434,6 +542,19 @@ type Summary struct {
 	VulnTotal  int            `json:"vulnTotal"`
 	Vulns30d   int            `json:"vulns30d"`
 	Families   []Family       `json:"families"`
+	Map        *MapSummary    `json:"map,omitempty"`
+}
+
+// MapSummary places threat infrastructure on the world map.
+type MapSummary struct {
+	// ByCountry is class -> country -> listed indicators.
+	ByCountry map[string]map[string]int `json:"byCountry"`
+	// Added24h is class -> indicators newly listed in the last 24 hours.
+	Added24h map[string]int `json:"added24h"`
+	// Recent are the newest listings (country only), oldest first.
+	Recent          []GeoEvent `json:"recent"`
+	Attribution     string     `json:"attribution"`
+	AttributionLink string     `json:"attributionLink"`
 }
 
 // Family is a malware family and how many indicators belong to it.
@@ -480,6 +601,21 @@ func (m *Manager) Summarize() Summary {
 	})
 	if len(s.Families) > 10 {
 		s.Families = s.Families[:10]
+	}
+	if m.geoBy != nil {
+		ms := &MapSummary{ByCountry: m.geoBy, Added24h: map[string]int{MapAttack: 0, MapBotnet: 0}, Recent: []GeoEvent{}, Attribution: geo.Attribution, AttributionLink: geo.AttributionLink}
+		cut := time.Now().Add(-24 * time.Hour)
+		for _, b := range m.batches {
+			if b.at.After(cut) {
+				ms.Added24h[b.class] += b.added
+			}
+		}
+		recent := m.events
+		if len(recent) > 300 {
+			recent = recent[len(recent)-300:]
+		}
+		ms.Recent = append(ms.Recent, recent...)
+		s.Map = ms
 	}
 	return s
 }

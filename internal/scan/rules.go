@@ -126,6 +126,23 @@ var Rules = []Rule{
 			res(`while\s+(true|True|1)\b|for\s*\(\s*;\s*;\s*\)|setInterval\(|loop\s*\{|while\s*\(\s*true\s*\)`),
 		},
 	},
+	// AI hacking frameworks. The strings are split so this source file
+	// does not match its own rules.
+	{
+		Name: "HackTool.AI.ARTEX", Severity: detect.High, Category: string(detect.AIHackTool),
+		Why:    "This is ARTEX, an autonomous AI attack framework (or one of its forks). Criminal groups have used it to break into networks. Fine only if you installed it for an authorised test.",
+		Groups: []Group{atLeast(1, lits(false, "github.com/"+"Autumn-27/artex", "ARTEX_"+"RUNNER_TOKEN", "ARTEX_"+"LLM_PRIVATE_ENDPOINTS"))},
+	},
+	{
+		Name: "HackTool.AI.PentAGI", Severity: detect.Medium, Category: string(detect.AIHackTool),
+		Why:    "This is PentAGI, an autonomous AI pentesting system. Fine only if you installed it for an authorised test.",
+		Groups: []Group{lits(false, "github.com/"+"vxcontrol/pentagi")},
+	},
+	{
+		Name: "HackTool.AI.HexStrike", Severity: detect.Medium, Category: string(detect.AIHackTool),
+		Why:    "This is HexStrike AI, which hands more than a hundred attack tools to AI agents. Fine only if you installed it for an authorised test.",
+		Groups: []Group{atLeast(2, lits(true, "hexstrike "+"ai", "hexstrike_"+"mcp", "hexstrike_"+"server"))},
+	},
 	{
 		Name: "RogueAI.PromptInjection", Severity: detect.Low, Category: "prompt injection",
 		Why:    "It contains instructions aimed at AI assistants (prompt injection). If an AI agent reads this file it may be tricked into acting against you.",

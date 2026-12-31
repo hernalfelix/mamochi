@@ -39,6 +39,9 @@ const (
 	Miner          Kind = "crypto-miner"
 	ReverseShell   Kind = "reverse-shell"
 	MalwareFile    Kind = "malware-file"
+	HackTool       Kind = "ai-hack-framework"
+	AIAttack       Kind = "ai-attack-tool"
+	Rootkit        Kind = "rootkit"
 )
 
 // Change is one difference between the baseline and a snapshot.
