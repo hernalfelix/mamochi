@@ -90,7 +90,15 @@ func (c *Client) Hash(h string) (detect.Verdict, bool) {
 	}
 	c.mu.RLock()
 	ix := c.intel
+	ai, aiOK := c.ai[h]
 	c.mu.RUnlock()
+	if aiOK {
+		d := "judged malicious by the Mamochi AI brain"
+		if ai.Family != "" {
+			d = ai.Family + ", " + d
+		}
+		return detect.Verdict{Source: "Mamochi AI", Detail: d, Severity: detect.High, Reports: ai.Devices}, true
+	}
 	if ix == nil {
 		return detect.Verdict{}, false
 	}

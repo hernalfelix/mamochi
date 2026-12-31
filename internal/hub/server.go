@@ -98,6 +98,8 @@ type Server struct {
 	Downloads string
 	// Intel is the trusted threat intel manager (optional).
 	Intel *intel.Manager
+	// Signals is the AI brain's queue (optional).
+	Signals *SignalStore
 
 	limiter limiter
 
@@ -136,8 +138,15 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, out)
 	})
 	mux.HandleFunc("GET /v1/feed", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, s.Store.Hashes.Feed(time.Now()))
+		f := s.Store.Hashes.Feed(time.Now())
+		if s.Signals != nil {
+			f.AI = s.Signals.AIFeed()
+		}
+		writeJSON(w, f)
 	})
+	if s.Signals != nil {
+		s.signalRoutes(mux)
+	}
 	mux.HandleFunc("GET /v1/stats", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Cache-Control", "public, max-age=5")

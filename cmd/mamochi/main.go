@@ -300,6 +300,7 @@ func watch(g *guard.Guard) {
 		m := guard.MoodOf(r)
 		fmt.Printf("[%s] %s %s (%d finding(s))\n", time.Now().Format("15:04:05"), m.Face, m.Line, len(r.Findings))
 		_ = g.Share(r)
+		_, _ = g.ShareSignals(r)
 	}
 
 	scan()
@@ -370,7 +371,7 @@ func serveDashboard(g *guard.Guard, addr string) {
 func collectiveCmd(g *guard.Guard, args []string) {
 	fs := flag.NewFlagSet("collective", flag.ExitOnError)
 	hub := fs.String("hub", g.Config.HubURL, "collective hub URL (empty turns it off)")
-	share := fs.Bool("share", g.Config.ShareSightings, "share hashes of new programs and downloads")
+	share := fs.Bool("share", g.Config.ShareSightings, "share hashes of new programs and downloads, and scrubbed, encrypted signals for the collective AI")
 	pull := fs.Bool("pull", false, "download the latest feed now")
 	fs.Parse(args)
 	g.Config.HubURL, g.Config.ShareSightings = strings.TrimRight(*hub, "/"), *share

@@ -59,6 +59,9 @@ type Feed struct {
 	Malicious []Entry   `json:"malicious"`
 	Swarms    []Entry   `json:"swarms"`
 	Root      string    `json:"root"`
+	// AI lists hashes the collective AI judged malicious. They are not part
+	// of Root, which only covers hashes confirmed by devices.
+	AI []AIEntry `json:"ai,omitempty"`
 }
 
 // Root is the sha256 over the sorted malicious hashes, the value that can be
@@ -138,6 +141,7 @@ type Client struct {
 
 	mu  sync.RWMutex
 	bad map[string]int
+	ai  map[string]AIEntry
 
 	intel     *intelIndex
 	intelAt   time.Time
@@ -162,8 +166,14 @@ func (c *Client) load(f Feed) {
 	for _, e := range f.Malicious {
 		bad[e.SHA256] = e.Devices
 	}
+	ai := make(map[string]AIEntry, len(f.AI))
+	for _, e := range f.AI {
+		if e.Confidence >= 0.85 {
+			ai[strings.ToLower(e.SHA256)] = e
+		}
+	}
 	c.mu.Lock()
-	c.bad = bad
+	c.bad, c.ai = bad, ai
 	c.mu.Unlock()
 }
 

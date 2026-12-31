@@ -36,6 +36,8 @@ type Guard struct {
 	Software    func() []detect.Software
 	softwareAt  time.Time
 	softwareInv []detect.Software
+
+	scrubber *collective.Scrubber
 }
 
 // softwareEvery limits how often installed software is listed.

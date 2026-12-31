@@ -33,6 +33,7 @@
     <a href="#detects">What it detects</a>
     <a href="#collective">The collective</a>
     <a href="#intel">Threat intel</a>
+    <a href="#brain">AI brain</a>
     <a href="#privacy">Privacy</a>
     <a href="#api">Public API</a>
     <a href="#faq">FAQ</a>
@@ -91,9 +92,14 @@ mamochi install    # start at every login (no admin needed)</code></pre>
     <h2 id="intel">Threat intel</h2>
     <p>Mamochi uses public feeds whose terms allow it: abuse.ch Feodo Tracker, Spamhaus DROP, Emerging Threats, CINS Army, IPsum, blocklist.de, ScamSniffer, Phishing.Database and the CISA Known Exploited Vulnerabilities catalog. Attacker and botnet lists are downloaded to each device and checked locally. Phishing and scam domains stay on the hub and are checked by hash prefix, so the hub never learns which site you visited.</p>
 
+    <h2 id="brain">The AI brain</h2>
+    <p>Fight bad AI with good AI. The hub dedupes the signals from every Mamochi, so each unique thing is analysed once, however many devices see it. In rounds, an AI model pre-sorts new signals and the brain makes the final call. Confident malicious verdicts go back into the feed every Mamochi downloads, so one device's sighting protects everyone within the hour. AI verdicts never act on their own: they raise a finding, and you decide.</p>
+
     <h2 id="privacy">Privacy</h2>
     <ul>
-      <li>Only file hashes and threat labels are shared with the collective, never file contents or paths.</li>
+      <li>Sharing with the collective is your choice (<code>mamochi collective --share=true</code>). Off by default.</li>
+      <li>When you share, Mamochi sends file hashes and short, scrubbed <b>signals</b> about suspicious findings: the kind of finding, its title and reasons, the program name and hash. User names, host names, home folders, e-mail addresses and private IP addresses are removed on your device first. File contents are never sent.</li>
+      <li>Signals are encrypted on your device with a fresh AES-256 key per batch that only the hub can unlock (X25519 key agreement), and stay encrypted at rest.</li>
       <li>The public page shows only the kind of threat, its severity and a country. IP addresses are never stored.</li>
       <li>Details of a finding (host name, path, title) go only to the Telegram chat you linked.</li>
       <li>Mamochi never acts on its own: every fix is your choice, and quarantine is reversible.</li>
@@ -103,6 +109,7 @@ mamochi install    # start at every login (no admin needed)</code></pre>
     <p>Everything on the home page comes from open endpoints:</p>
     <pre><code>GET /v1/stats                 live network and intel summary
 GET /v1/history               daily map history, exploited CVEs per month
+GET /v1/brain                 AI brain queue: unique signals, analysed, malicious
 GET /v1/lookup?q=THING        check a link, domain, wallet, IP or sha256
 GET /v1/feed                  the shared confirmed-malware feed
 GET /v1/intel                 IP and hash lists for devices (ETag)

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -26,6 +27,7 @@ func main() {
 	site := flag.String("site", "", "public URL of the threat map, linked from the bot")
 	downloads := flag.String("downloads", "", "folder of agent builds to serve at /download/")
 	intelDir := flag.String("intel-dir", "", "folder that caches threat intel downloads (empty disables intel)")
+	signalsDir := flag.String("signals-dir", "", "folder for the AI brain queue and keys (default: next to -data)")
 	cf := flag.Bool("cloudflare", false, "trust Cloudflare's CF-IPCountry header for device countries")
 	flag.Parse()
 
@@ -35,6 +37,13 @@ func main() {
 	}
 	store.Hashes.Threshold, store.Hashes.SwarmDevices = *threshold, *swarm
 	srv := &hub.Server{Store: store, TrustCountryHeader: *cf, Downloads: *downloads}
+	sigDir := *signalsDir
+	if sigDir == "" {
+		sigDir = filepath.Join(filepath.Dir(*data), "signals")
+	}
+	if srv.Signals, err = hub.OpenSignals(sigDir); err != nil {
+		log.Fatalf("signals: %v", err)
+	}
 
 	stop := make(chan struct{})
 	if *intelDir != "" {
@@ -59,6 +68,7 @@ func main() {
 		log.Printf("no %s set; running without the Telegram bot", *tokenEnv)
 	}
 	go store.SaveLoop(stop)
+	go srv.Signals.SaveLoop(stop)
 
 	hs := &http.Server{Addr: *addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
 	go func() {
@@ -67,6 +77,7 @@ func main() {
 		<-sig
 		close(stop)
 		_ = store.Save()
+		_ = srv.Signals.Save()
 		_ = hs.Close()
 	}()
 	log.Printf("mamochi-hub listening on %s", *addr)
