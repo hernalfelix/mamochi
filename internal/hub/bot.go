@@ -162,7 +162,9 @@ type update struct {
 			ID   int64  `json:"id"`
 			Type string `json:"type"`
 		} `json:"chat"`
-		Text string `json:"text"`
+		Text     string      `json:"text"`
+		Caption  string      `json:"caption"`
+		Document *tgDocument `json:"document"`
 	} `json:"message"`
 	Callback *struct {
 		ID      string `json:"id"`
@@ -208,6 +210,8 @@ To connect your computer:
 
 Then I will tell you here when something needs you, with buttons to act on it.
 
+🐾 Got a sketchy DM, link, wallet address or file? Forward it to me and I will check it.
+
 /devices · /status · /findings · /stats · /check · /unlink`
 
 // Handle processes one update.
@@ -222,6 +226,14 @@ func (b *Bot) Handle(u update) {
 	chat := u.Message.Chat.ID
 	text := strings.TrimSpace(u.Message.Text)
 	fields := strings.Fields(text)
+	// Forward to Mochi: anything that is not a command, in a private chat.
+	if (len(fields) == 0 || !strings.HasPrefix(fields[0], "/")) && u.Message.Chat.Type == "private" {
+		if text == "" {
+			text = strings.TrimSpace(u.Message.Caption)
+		}
+		b.forwarded(chat, text, u.Message.Document)
+		return
+	}
 	if len(fields) == 0 {
 		return
 	}
@@ -254,6 +266,10 @@ func (b *Bot) Handle(u update) {
 	case "/unlink":
 		b.unlink(chat, arg)
 	case "/check":
+		if len(fields) > 2 {
+			b.forwarded(chat, strings.TrimSpace(strings.TrimPrefix(text, fields[0])), nil)
+			return
+		}
 		b.check(chat, arg)
 	}
 }

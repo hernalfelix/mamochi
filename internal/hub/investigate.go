@@ -14,6 +14,7 @@ import (
 // worker adds an AI explanation shortly after.
 type Investigation struct {
 	ID      string                    `json:"id"`
+	Kind    string                    `json:"kind,omitempty"` // "forward" for Forward to Mochi
 	Chat    int64                     `json:"-"`
 	Device  string                    `json:"-"`
 	OS      string                    `json:"os"`
