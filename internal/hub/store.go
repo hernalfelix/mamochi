@@ -36,6 +36,20 @@ type Device struct {
 	Pending   []collective.Command        `json:"pending,omitempty"`
 	Counted   map[string]time.Time        `json:"counted,omitempty"` // finding ids already in stats
 	Alerted   map[string]time.Time        `json:"alerted,omitempty"` // finding ids already sent to chats
+	// Recent keeps alerted findings after they close so Investigate still works.
+	Recent []collective.FindingSummary `json:"recent,omitempty"`
+}
+
+const recentKeep = 50
+
+func (d *Device) remember(f collective.FindingSummary) {
+	out := []collective.FindingSummary{f}
+	for _, r := range d.Recent {
+		if r.ID != f.ID && len(out) < recentKeep {
+			out = append(out, r)
+		}
+	}
+	d.Recent = out
 }
 
 // Short is the handle used in Telegram buttons and commands.
@@ -268,6 +282,7 @@ func (s *Store) Beat(id, country string, h collective.Heartbeat, now time.Time) 
 		if linked && severityRank(f.Severity) >= 2 && f.Title != "" {
 			if _, ok := d.Alerted[f.ID]; !ok {
 				d.Alerted[f.ID] = now
+				d.remember(f)
 				alerts = append(alerts, Alert{Device: *d, Finding: f})
 			}
 		}
@@ -347,7 +362,12 @@ func (s *Store) Finding(short string, chat int64, findingID string) (Device, col
 				return *d, f, nil
 			}
 		}
-		return *d, collective.FindingSummary{}, errors.New("that finding is no longer open")
+		for _, f := range d.Recent {
+			if f.ID == findingID {
+				return *d, f, nil
+			}
+		}
+		return *d, collective.FindingSummary{}, errors.New("that alert is too old to investigate")
 	}
 	return Device{}, collective.FindingSummary{}, errors.New("device not found")
 }

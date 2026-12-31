@@ -152,6 +152,12 @@ func TestLinkAlertActResult(t *testing.T) {
 	if len(beat(t, c, collective.Heartbeat{}).Commands) != 0 {
 		t.Fatal("finished commands leave the queue")
 	}
+	if _, f, err := srv.Store.Finding(short, 42, finding.ID); err != nil || f.Title != finding.Title {
+		t.Fatalf("closed alerts stay investigable: %+v %v", f, err)
+	}
+	if _, _, err := srv.Store.Finding(short, 99, finding.ID); err == nil {
+		t.Fatal("other chats must not reach a device's findings")
+	}
 
 	srv.Bot.Handle(msg(42, "/unlink 1"))
 	if beat(t, c, collective.Heartbeat{}).Linked {
