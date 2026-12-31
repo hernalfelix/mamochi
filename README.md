@@ -3,7 +3,7 @@
 <h1 align="center">Mamochi</h1>
 <p align="center"><b>Fight bad AI with good AI.</b></p>
 <p align="center">Mamochi watches your computer for rogue AI, malware and drainers, alerts you on Telegram, and shares every catch with all Mamochis.</p>
-<p align="center"><a href="https://mamochi.tech">mamochi.tech</a> · <a href="https://mamochi.tech/docs.html">Docs</a> · <a href="https://x.com/MamochiTech">@MamochiTech</a></p>
+<p align="center"><a href="https://mamochi.tech">mamochi.tech</a> · <a href="https://mamochi.tech/docs">Docs</a> · <a href="https://x.com/MamochiTech">@MamochiTech</a></p>
 
 Attacks are getting faster because more of them are run by AI agents and
 uncensored models. No single machine, and no single vendor, can keep up

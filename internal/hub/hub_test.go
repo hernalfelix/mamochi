@@ -219,3 +219,22 @@ func waitFor(t *testing.T, ok func() bool) {
 	}
 	t.Fatal("timed out")
 }
+
+func TestCleanURLs(t *testing.T) {
+	store, _ := Open("")
+	srv := httptest.NewServer((&Server{Store: store}).Handler())
+	defer srv.Close()
+	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, _ := c.Get(srv.URL + "/docs")
+	if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("/docs: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	resp, _ = c.Get(srv.URL + "/docs.html")
+	if resp.StatusCode != 301 || resp.Header.Get("Location") != "/docs" {
+		t.Fatalf("/docs.html: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp, _ = c.Get(srv.URL + "/index.html")
+	if resp.StatusCode != 301 || resp.Header.Get("Location") != "/" {
+		t.Fatalf("/index.html: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
