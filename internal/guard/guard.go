@@ -359,7 +359,7 @@ func (g *Guard) Heartbeat(r state.Report, version string, linked bool, results [
 	for _, f := range r.Findings {
 		s := collective.FindingSummary{ID: f.ID, Label: detect.Label(f), Severity: f.Severity.String()}
 		if linked {
-			s.Title, s.Why, s.Path = f.Title, f.Why, f.Path
+			s.Title, s.Why, s.Path, s.SHA256 = f.Title, f.Why, f.Path, f.SHA256
 			for _, a := range f.Actions {
 				s.Actions = append(s.Actions, string(a))
 			}

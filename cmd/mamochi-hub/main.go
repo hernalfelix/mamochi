@@ -61,6 +61,7 @@ func main() {
 		}
 		bot.Site = *site
 		bot.Lookup = srv.Lookup
+		bot.Signals = srv.Signals
 		srv.Bot = bot
 		go bot.Poll(stop)
 		log.Printf("telegram bot @%s ready", bot.Username)

@@ -94,3 +94,25 @@ func TestSignalsEndToEnd(t *testing.T) {
 	}
 	_ = time.Now
 }
+
+func TestInvestigateFlow(t *testing.T) {
+	dir := t.TempDir()
+	sigs, _ := OpenSignals(filepath.Join(dir, "s"))
+	inv := &Investigation{Chat: 7, Device: "d", Finding: collective.FindingSummary{ID: "f1", Title: "x"}, Created: time.Now()}
+	if err := sigs.addInvestigation(inv); err != nil {
+		t.Fatal(err)
+	}
+	if err := sigs.addInvestigation(&Investigation{Chat: 7, Device: "d", Finding: collective.FindingSummary{ID: "f1"}, Created: time.Now()}); err == nil {
+		t.Fatal("duplicate investigation accepted")
+	}
+	p := sigs.PendingInvestigations(time.Now())
+	if len(p) != 1 || len(sigs.PendingInvestigations(time.Now())) != 0 {
+		t.Fatal("claiming does not work")
+	}
+	if _, ok := sigs.FinishInvestigation(p[0].ID); !ok {
+		t.Fatal("finish failed")
+	}
+	if _, ok := sigs.FinishInvestigation(p[0].ID); ok {
+		t.Fatal("finished twice")
+	}
+}

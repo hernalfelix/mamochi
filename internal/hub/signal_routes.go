@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hernalfelix/mamochi/internal/collective"
@@ -65,6 +66,30 @@ func (s *Server) signalRoutes(mux *http.ServeMux) {
 			status = "pending"
 		}
 		writeJSON(w, s.Signals.List(status, limit))
+	}))
+	mux.HandleFunc("GET /v1/admin/investigations", admin(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, s.Signals.PendingInvestigations(time.Now()))
+	}))
+	mux.HandleFunc("POST /v1/admin/investigations/{id}", admin(func(w http.ResponseWriter, r *http.Request) {
+		var res InvestigationResult
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&res); err != nil || strings.TrimSpace(res.Summary) == "" {
+			http.Error(w, "bad result", http.StatusBadRequest)
+			return
+		}
+		switch res.Risk {
+		case "low", "medium", "high", "":
+		default:
+			res.Risk = ""
+		}
+		inv, ok := s.Signals.FinishInvestigation(r.PathValue("id"))
+		if !ok {
+			http.Error(w, "unknown or finished investigation", http.StatusNotFound)
+			return
+		}
+		if s.Bot != nil {
+			go s.Bot.deliverInvestigation(inv, res)
+		}
+		writeJSON(w, map[string]bool{"delivered": s.Bot != nil})
 	}))
 	mux.HandleFunc("POST /v1/admin/verdicts", admin(func(w http.ResponseWriter, r *http.Request) {
 		var in []VerdictInput

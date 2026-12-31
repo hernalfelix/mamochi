@@ -27,6 +27,8 @@ type Bot struct {
 	Site string
 	// Lookup answers /check.
 	Lookup func(string) LookupResult
+	// Signals is the AI brain queue, used by Investigate (optional).
+	Signals *SignalStore
 }
 
 // NewBot checks the token and learns the bot's username.
@@ -127,10 +129,11 @@ func buttons(d Device, f findingLike) [][]Button {
 			row = append(row, Button{Text: l, Data: "a:" + d.Short() + ":" + f.ID + ":" + a})
 		}
 	}
+	inv := []Button{{Text: "🔎 Investigate", Data: "i:" + d.Short() + ":" + f.ID}}
 	if len(row) == 0 {
-		return nil
+		return [][]Button{inv}
 	}
-	return [][]Button{row}
+	return [][]Button{row, inv}
 }
 
 // Deliver sends alerts and command results to linked chats.
@@ -413,6 +416,8 @@ func (b *Bot) callback(id string, chat int64, data string) {
 	switch {
 	case len(parts) == 2 && parts[0] == "u":
 		b.unlink(chat, parts[1])
+	case len(parts) == 3 && parts[0] == "i":
+		b.investigate(chat, parts[1], parts[2])
 	case len(parts) == 4 && parts[0] == "a":
 		if _, ok := actionLabel[parts[3]]; !ok {
 			return

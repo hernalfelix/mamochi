@@ -35,6 +35,7 @@ type FindingSummary struct {
 	Title    string   `json:"title,omitempty"`
 	Why      []string `json:"why,omitempty"`
 	Path     string   `json:"path,omitempty"`
+	SHA256   string   `json:"sha256,omitempty"`
 	Actions  []string `json:"actions,omitempty"`
 }
 

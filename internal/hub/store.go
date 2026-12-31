@@ -331,6 +331,27 @@ func (s *Store) Queue(short string, chat int64, findingID, action string) (*Devi
 	return nil, errors.New("device not found")
 }
 
+// Finding returns a device's finding for a chat linked to that device.
+func (s *Store) Finding(short string, chat int64, findingID string) (Device, collective.FindingSummary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range s.Devices {
+		if d.Short() != short {
+			continue
+		}
+		if !hasChat(d, chat) {
+			return Device{}, collective.FindingSummary{}, errors.New("this chat is not linked to that device")
+		}
+		for _, f := range d.Findings {
+			if f.ID == findingID {
+				return *d, f, nil
+			}
+		}
+		return *d, collective.FindingSummary{}, errors.New("that finding is no longer open")
+	}
+	return Device{}, collective.FindingSummary{}, errors.New("device not found")
+}
+
 // ChatDevices lists the devices linked to a chat.
 func (s *Store) ChatDevices(chat int64) []Device {
 	s.mu.Lock()

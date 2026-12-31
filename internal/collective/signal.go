@@ -82,6 +82,18 @@ func NewScrubber() *Scrubber {
 	return s
 }
 
+// ScrubberFor builds a scrubber for text from another device, given words
+// that identify it (its host name, for example).
+func ScrubberFor(words ...string) *Scrubber {
+	s := &Scrubber{}
+	for _, w := range words {
+		if len(w) > 2 {
+			s.repl = append(s.repl, w, "<host>")
+		}
+	}
+	return s
+}
+
 // Text scrubs one string.
 func (s *Scrubber) Text(t string) string {
 	for i := 0; i+1 < len(s.repl); i += 2 {

@@ -198,7 +198,7 @@ func parseOTX(types ...string) func([]byte) (Parsed, error) {
 	return func(b []byte) (Parsed, error) {
 		var doc struct {
 			Results []struct {
-				Families []json.RawMessage `json:"malware_families"`
+				Families   []json.RawMessage `json:"malware_families"`
 				Indicators []struct {
 					Indicator string `json:"indicator"`
 					Type      string `json:"type"`

@@ -60,6 +60,7 @@ type SignalStore struct {
 	token   string // admin token
 	entries map[string]*SignalEntry
 	dirty   bool
+	invs    map[string]*Investigation // in memory only
 }
 
 // MaxSignals bounds memory; the oldest settled entries go first.
