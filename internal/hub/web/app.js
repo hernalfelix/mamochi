@@ -672,6 +672,14 @@
   });
   for (const a of document.querySelectorAll('#nav a')) a.addEventListener('click', () => { document.body.classList.remove('nav-open'); $('menuBtn').setAttribute('aria-expanded', 'false'); });
 
+  // keep overlays below the title and mode buttons, whatever their height
+  const cmd = document.querySelector('.command'), modesEl = $('mapModes');
+  if (cmd && modesEl && 'ResizeObserver' in window) {
+    const fit = () => cmd.style.setProperty('--cmdtop', Math.round(document.querySelector('.cmd-top').getBoundingClientRect().bottom - cmd.getBoundingClientRect().top) + 'px');
+    new ResizeObserver(fit).observe(document.querySelector('.cmd-top'));
+    addEventListener('resize', fit); fit();
+  }
+
   loadMap(); refresh(); bot(); downloads(); loadHistory();
   setInterval(loadHistory, 300e3);
   setInterval(refresh, 5000);

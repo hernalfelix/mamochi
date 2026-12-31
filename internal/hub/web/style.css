@@ -42,7 +42,8 @@ a:hover { text-decoration: underline; }
 .dot.on { background: var(--ok); box-shadow: 0 0 0 0 rgba(52, 211, 153, .6); animation: beat 2s infinite; }
 @keyframes beat { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,.55); } 70% { box-shadow: 0 0 0 9px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
 nav { margin-left: auto; display: flex; gap: 20px; align-items: center; font-size: 14px; }
-nav a { color: var(--ink-2); }
+nav a { color: var(--ink-2); white-space: nowrap; }
+@media (max-width: 1320px) { .brand em { display: none; } }
 nav .cta { background: var(--brand); color: #fff; padding: 7px 14px; border-radius: 999px; font-weight: 700; }
 nav .cta:hover { text-decoration: none; filter: brightness(1.1); }
 
@@ -264,7 +265,7 @@ footer { max-width: 1400px; margin: 0 auto; padding: 10px 28px 40px; display: fl
 .cmd-top .modes .mode.m-attacks.on { background: #e0446d; }
 .cmd-top .modes .mode.m-botnets.on { background: #d4891e; }
 .cmd-top .modes .mode.m-devices.on { background: #10b981; }
-.cmd-title h1 span { display: block; max-width: 560px; line-height: 1.45; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); margin-top: 6px; }
+.cmd-title h1 span { display: block; max-width: 560px; line-height: 1.45; font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--ink-2); margin-top: 6px; }
 .cmd-top .modes { margin: 14px 0 6px; }
 .modes .mode.m-attacks.on { background: #e0446d; border-color: #e0446d; }
 .modes .mode.m-botnets.on { background: #d4891e; border-color: #d4891e; }
@@ -277,7 +278,7 @@ footer { max-width: 1400px; margin: 0 auto; padding: 10px 28px 40px; display: fl
 .zoom { display: flex; gap: 4px; }
 .zoom button { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: rgba(10,7,22,.85); color: var(--ink); font: 700 17px/1 inherit; cursor: pointer; }
 .zoom button:hover { border-color: var(--brand); }
-.command .map-exploits { z-index: 3; top: 170px; left: 28px; right: 430px; max-height: calc(100% - 250px); }
+.command .map-exploits { z-index: 3; top: calc(var(--cmdtop, 200px) + 10px); left: 28px; right: 430px; max-height: calc(100% - var(--cmdtop, 200px) - 80px); }
 .command[data-mode="exploits"] .cmd-map { opacity: .6; }
 .command .tip { z-index: 6; }
 
