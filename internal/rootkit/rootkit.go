@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hernalfelix/mamochi/internal/baseline"
 	"github.com/hernalfelix/mamochi/internal/detect"
@@ -229,8 +230,10 @@ func (c *Checker) hiddenProcesses() []detect.Finding {
 		if tgid != pid {
 			continue
 		}
-		// It may simply have started after the listing; look again.
-		if _, err := os.Stat(c.p("proc", strconv.Itoa(pid))); err != nil || inListing(c.p("proc"), pid) {
+		// It may simply have started after the listing, or exited while we
+		// looked. A hidden process stays alive and unlisted across several
+		// looks; a short-lived one does not.
+		if !stillHidden(c, pid) {
 			continue
 		}
 		f := finding("hidden-pid|"+name, "Hidden process: "+name+" (pid "+strconv.Itoa(pid)+")", detect.Critical,
@@ -254,4 +257,25 @@ func inListing(dir string, pid int) bool {
 		}
 	}
 	return false
+}
+
+// stillHidden re-checks a pid three times: it must exist both before and
+// after each fresh listing and never appear in it.
+func stillHidden(c *Checker, pid int) bool {
+	dir := c.p("proc", strconv.Itoa(pid))
+	for i := 0; i < 3; i++ {
+		if i > 0 {
+			time.Sleep(150 * time.Millisecond)
+		}
+		if _, err := os.Stat(dir); err != nil {
+			return false
+		}
+		if inListing(c.p("proc"), pid) {
+			return false
+		}
+		if _, err := os.Stat(dir); err != nil {
+			return false
+		}
+	}
+	return true
 }
