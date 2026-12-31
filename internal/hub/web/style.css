@@ -264,7 +264,7 @@ footer { max-width: 1400px; margin: 0 auto; padding: 10px 28px 40px; display: fl
 .cmd-top .modes .mode.m-attacks.on { background: #e0446d; }
 .cmd-top .modes .mode.m-botnets.on { background: #d4891e; }
 .cmd-top .modes .mode.m-devices.on { background: #10b981; }
-.cmd-title h1 span { display: block; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); margin-top: 6px; }
+.cmd-title h1 span { display: block; max-width: 560px; line-height: 1.45; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); margin-top: 6px; }
 .cmd-top .modes { margin: 14px 0 6px; }
 .modes .mode.m-attacks.on { background: #e0446d; border-color: #e0446d; }
 .modes .mode.m-botnets.on { background: #d4891e; border-color: #d4891e; }

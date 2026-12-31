@@ -1,7 +1,8 @@
 <p align="center"><img src="docs/mamochi-logo.png" width="360" alt="Mamochi, decentralized cyber immunity"></p>
 
 <h1 align="center">Mamochi</h1>
-<p align="center"><b>The decentralized AI guardian. One immune system, run by everyone it protects.</b></p>
+<p align="center"><b>Fight bad AI with good AI.</b></p>
+<p align="center">Mamochi watches your computer for rogue AI, malware and drainers, alerts you on Telegram, and shares every catch with all Mamochis.</p>
 <p align="center"><a href="https://mamochi.tech">mamochi.tech</a> · <a href="https://mamochi.tech/docs.html">Docs</a> · <a href="https://x.com/MamochiTech">@MamochiTech</a></p>
 
 Attacks are getting faster because more of them are run by AI agents and
