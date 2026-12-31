@@ -61,6 +61,9 @@ func (g *Guard) Scan() (state.Report, error) {
 	}
 	snap := g.Collect(g.Options)
 	r := state.Report{At: snap.TakenAt, Host: snap.Host, OS: snap.OS, Errors: snap.Errors}
+	if g.Config.Name != "" {
+		r.Host = g.Config.Name
+	}
 	r.Watched = map[string]int{
 		"programs":  len(snap.Processes),
 		"listeners": len(snap.Listeners),
@@ -244,12 +247,12 @@ func MoodOf(r state.Report) Mood {
 		}
 	}
 	switch {
+	case top >= detect.High:
+		m.Face, m.State, m.Line = "(=`ω´=)", "fighting", fmt.Sprintf("I found %d thing(s) that need you now.", count(r.Findings, detect.High))
 	case r.Learning:
 		m.Face, m.State, m.Line = "(=^･ω･^=)", "learning", "Getting to know this device. I will speak up once I know what normal looks like."
 	case len(r.Findings) == 0:
 		m.Face, m.State, m.Line = "(=^‿^=)", "calm", "All quiet. Nothing new since my last look."
-	case top >= detect.High:
-		m.Face, m.State, m.Line = "(=`ω´=)", "fighting", fmt.Sprintf("I found %d thing(s) that need you now.", count(r.Findings, detect.High))
 	case top == detect.Medium:
 		m.Face, m.State, m.Line = "(=･ω･=)?", "alert", "Something changed. Please take a look."
 	default:

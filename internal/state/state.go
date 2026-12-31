@@ -24,6 +24,8 @@ type Config struct {
 	// ShareSightings sends hashes of new programs and downloads to the
 	// collective so swarms can be spotted. Hashes only, never files.
 	ShareSightings bool `json:"shareSightings"`
+	// Name is how this device is shown in Telegram (default: its host name).
+	Name string `json:"name,omitempty"`
 	// ProtectedDirs are folders under file integrity monitoring.
 	ProtectedDirs []string `json:"protectedDirs,omitempty"`
 	// Offline is set when the user turned the hub off on purpose.

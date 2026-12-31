@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"archive/zip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,3 +104,30 @@ func TestSkipsOwnBinary(t *testing.T) {
 }
 
 func bytesContains(b []byte, s string) bool { return strings.Contains(string(b), s) }
+
+func TestZipArchive(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "invoice.zip")
+	f, _ := os.Create(p)
+	zw := zip.NewWriter(f)
+	w, _ := zw.Create("eicar.com")
+	_, _ = w.Write([]byte(`X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*`))
+	_ = zw.Close()
+	_ = f.Close()
+	r, err := File(p, nil, Options{})
+	if err != nil || !strings.Contains(rules(r), "EICAR-Test-File") || !strings.Contains(r.Hits[0].Why, "inside the archive: eicar.com") {
+		t.Fatalf("zip contents must be scanned: %+v %v", r, err)
+	}
+}
+
+func TestSkipsQuarantineVault(t *testing.T) {
+	dir := t.TempDir()
+	vault := filepath.Join(dir, ".mamochi", "quarantine")
+	_ = os.MkdirAll(vault, 0o700)
+	eicar := []byte(`X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*`)
+	_ = os.WriteFile(filepath.Join(vault, "1.quarantine"), eicar, 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "elsewhere.quarantine"), eicar, 0o600)
+	if res, _ := Tree([]string{dir}, nil, Options{}, nil); len(res) != 0 {
+		t.Fatalf("quarantined files must not be reported again: %+v", res)
+	}
+}

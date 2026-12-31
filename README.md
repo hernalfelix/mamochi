@@ -43,8 +43,14 @@ intel feeds and built-in signatures: EICAR, XMRig miners, browser and
 wallet stealers, Discord and Telegram token grabbers, crypto clippers,
 drainer kits, reverse shells, PowerShell download cradles, PHP web shells,
 malicious shortcuts, ransom notes, scripts that let an LLM run commands in
-a loop, and prompt injection aimed at AI assistants. New downloads and new
-programs are scanned automatically while Mamochi watches.
+a loop, and prompt injection aimed at AI assistants. Zip archives are
+opened and the files inside are checked too.
+
+Real-time protection: while `mamochi watch` runs, every file that lands in
+Downloads or on the Desktop is scanned within about two seconds of the
+download finishing, and the alert reaches your Telegram right away. One
+tap on Quarantine and the file is locked away (reversible with
+`mamochi restore`). New programs are scanned on every regular scan.
 
 ### Trusted intel
 

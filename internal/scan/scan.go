@@ -5,8 +5,11 @@
 package scan
 
 import (
+	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"debug/buildinfo"
+	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
@@ -99,8 +102,70 @@ func File(path string, intel detect.Intel, opt Options) (Result, error) {
 			r.Hits = append(r.Hits, Hit{Rule: rule.Name, Severity: rule.Severity, Category: rule.Category, Why: rule.Why})
 		}
 	}
+	if bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+		inner := scanZip(path, intel)
+		innerRules := map[string]bool{}
+		for _, h := range inner {
+			innerRules[h.Rule] = true
+		}
+		// An uncompressed archive also matches on the outside; keep the
+		// more specific match that names the file inside.
+		outer := r.Hits[:0]
+		for _, h := range r.Hits {
+			if !innerRules[h.Rule] || strings.HasPrefix(h.Rule, "intel:") {
+				outer = append(outer, h)
+			}
+		}
+		r.Hits = append(outer, inner...)
+	}
 	sort.SliceStable(r.Hits, func(i, j int) bool { return r.Hits[i].Severity > r.Hits[j].Severity })
 	return r, nil
+}
+
+// Archive limits keep zip bombs harmless.
+const (
+	maxZipEntries    = 500
+	maxZipEntryBytes = 16 << 20
+	maxZipTotalBytes = 128 << 20
+)
+
+// scanZip checks the files inside a zip archive (one level deep) against
+// the hash intel and the rules. Malware is very often delivered zipped.
+func scanZip(path string, intel detect.Intel) []Hit {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return nil
+	}
+	defer zr.Close()
+	var hits []Hit
+	var total int64
+	for i, f := range zr.File {
+		if i >= maxZipEntries || total >= maxZipTotalBytes {
+			break
+		}
+		if f.FileInfo().IsDir() || f.Flags&0x1 != 0 { // skip folders and encrypted entries
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			continue
+		}
+		data, _ := io.ReadAll(io.LimitReader(rc, maxZipEntryBytes))
+		rc.Close()
+		total += int64(len(data))
+		inside := " (inside the archive: " + f.Name + ")"
+		sum := sha256.Sum256(data)
+		if v, bad := intel.Hash(hex.EncodeToString(sum[:])); bad {
+			hits = append(hits, Hit{Rule: "intel:" + v.Source, Severity: detect.Critical, Category: string(detect.ThreatIntelHit), Why: detect.HashWhy(v) + inside})
+		}
+		ext := strings.ToLower(filepath.Ext(f.Name))
+		for _, rule := range Rules {
+			if rule.Match(data, ext) {
+				hits = append(hits, Hit{Rule: rule.Name, Severity: rule.Severity, Category: rule.Category, Why: rule.Why + inside})
+			}
+		}
+	}
+	return hits
 }
 
 var mamochiModule = []byte("github.com/hernalfelix/mamochi")
@@ -124,7 +189,7 @@ func isMamochi(path string, data []byte) bool {
 type Progress func(scanned int, current string)
 
 // skipDirs are never worth scanning and can be huge.
-var skipDirs = regexp.MustCompile(`(?i)([/\\](\.git|node_modules|\.cache[/\\]huggingface|\.ollama|\.lmstudio|proc|sys|dev|run|snap|\.npm|\.cargo[/\\]registry|go[/\\]pkg[/\\]mod|windows[/\\]winsxs|\$recycle\.bin|system volume information)$)`)
+var skipDirs = regexp.MustCompile(`(?i)([/\\](\.mamochi[/\\]quarantine|\.git|node_modules|\.cache[/\\]huggingface|\.ollama|\.lmstudio|proc|sys|dev|run|snap|\.npm|\.cargo[/\\]registry|go[/\\]pkg[/\\]mod|windows[/\\]winsxs|\$recycle\.bin|system volume information)$)`)
 
 // Tree scans every file under roots and returns files with hits.
 func Tree(roots []string, intel detect.Intel, opt Options, progress Progress) ([]Result, int) {
@@ -174,7 +239,7 @@ func Tree(roots []string, intel detect.Intel, opt Options, progress Progress) ([
 				}
 				return nil
 			}
-			if !d.Type().IsRegular() || seen[p] {
+			if !d.Type().IsRegular() || seen[p] || strings.HasSuffix(d.Name(), ".quarantine") {
 				return nil
 			}
 			if info, err := d.Info(); err != nil || info.Size() > 512<<20 {

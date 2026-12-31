@@ -90,40 +90,11 @@ func (g *Guard) ScanFiles(roots []string, progress scan.Progress) ([]detect.Find
 		}
 	}
 	results, n := scan.Tree(roots, g.Intel, scan.Options{}, progress)
-	b, err := baseline.Load(g.Dir.Baseline())
-	if err != nil {
-		return nil, n, err
-	}
-	stored := g.loadMalware()
-	var out []detect.Finding
-	for _, r := range results {
-		f := MalwareFinding(r)
-		if _, ok := b.Trusted[f.ID]; ok {
-			continue
-		}
-		stored[f.ID] = f
-		out = append(out, f)
-	}
-	if err := g.saveMalware(stored); err != nil {
-		return out, n, err
-	}
-	// Show them right away in the report.
-	rep, _ := g.Dir.LoadReport()
-	have := map[string]bool{}
-	for _, f := range rep.Findings {
-		have[f.ID] = true
-	}
-	for _, f := range out {
-		if !have[f.ID] {
-			rep.Findings = append(rep.Findings, f)
-		}
-	}
-	sortFindings(rep.Findings)
-	if !rep.At.IsZero() {
-		_ = g.Dir.SaveReport(rep)
-	}
-	return out, n, nil
+	out, err := g.addMalware(results)
+	return out, n, err
 }
+
+func loadBaseline(g *Guard) (*baseline.Baseline, error) { return baseline.Load(g.Dir.Baseline()) }
 
 // MalwareFinding turns an antivirus result into a finding.
 func MalwareFinding(r scan.Result) detect.Finding {

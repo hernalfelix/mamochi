@@ -40,6 +40,7 @@ Usage:
   mamochi uninstall              remove the automatic start
   mamochi intel                  update and show the trusted threat intel
   mamochi link                   connect this computer to your Telegram
+  mamochi name NAME              how this computer is called in Telegram
   mamochi status                 how your Mochi feels
   mamochi findings               list open findings
   mamochi trust ID               accept a finding as normal
@@ -193,6 +194,20 @@ func main() {
 		fmt.Println("Automatic start removed. Mamochi's files are in", g.Dir, "if you want to delete them too.")
 	case "intel":
 		intelCmd(g)
+	case "name":
+		name := strings.TrimSpace(strings.Join(args, " "))
+		if len(name) > 40 {
+			die(fmt.Errorf("keep the name under 40 characters"))
+		}
+		g.Config.Name = name
+		if err := g.Dir.SaveConfig(g.Config); err != nil {
+			die(err)
+		}
+		if name == "" {
+			fmt.Println("This device will show its host name again.")
+		} else {
+			fmt.Printf("(=^‿^=) This device is now called %q in Telegram.\n", name)
+		}
 	case "forget":
 		if err := os.Remove(g.Dir.Baseline()); err != nil && !os.IsNotExist(err) {
 			die(err)
@@ -224,11 +239,16 @@ func watch(g *guard.Guard) {
 		last    state.Report
 		linked  bool
 		results []collective.CommandResult
+		// After something needs the user, check in every couple of seconds
+		// for a while so a tap in Telegram acts right away.
+		hotUntil time.Time
+		beatAt   time.Time
 	)
 	beat := func() {
 		if !online || last.At.IsZero() {
 			return
 		}
+		beatAt = time.Now()
 		reply, err := g.Intel.Beat(g.Heartbeat(last, version, linked, results))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "hub:", err)
@@ -273,6 +293,9 @@ func watch(g *guard.Guard) {
 			fmt.Fprintln(os.Stderr, "scan:", err)
 			return
 		}
+		if len(r.Findings) > len(last.Findings) {
+			hotUntil = time.Now().Add(2 * time.Minute)
+		}
 		last = r
 		m := guard.MoodOf(r)
 		fmt.Printf("[%s] %s %s (%d finding(s))\n", time.Now().Format("15:04:05"), m.Face, m.Line, len(r.Findings))
@@ -281,17 +304,36 @@ func watch(g *guard.Guard) {
 
 	scan()
 	beat()
+	rt := g.NewRealtime()
+	rt.Poll(time.Now())
+	fmt.Printf("(=^･ω･^=) Real-time protection on for %s\n", strings.Join(rt.Dirs, ", "))
 	scanT := time.NewTicker(every)
-	beatT := time.NewTicker(10 * time.Second)
+	beatT := time.NewTicker(2 * time.Second)
+	rtT := time.NewTicker(time.Second)
 	defer scanT.Stop()
 	defer beatT.Stop()
+	defer rtT.Stop()
 	for {
 		select {
+		case <-rtT.C:
+			if fs := rt.Poll(time.Now()); len(fs) > 0 {
+				for _, f := range fs {
+					fmt.Printf("[%s] (=`ω´=) %s caught the moment it landed: %s\n", time.Now().Format("15:04:05"), strings.ToUpper(f.Severity.String()), f.Title)
+					for _, w := range f.Why {
+						fmt.Printf("           %s\n", w)
+					}
+				}
+				last, _ = g.Dir.LoadReport()
+				hotUntil = time.Now().Add(2 * time.Minute)
+				beat() // alert right away
+			}
 		case <-scanT.C:
 			scan()
 			beat()
-		case <-beatT.C:
-			beat()
+		case now := <-beatT.C:
+			if now.Sub(beatAt) >= 10*time.Second || now.Before(hotUntil) {
+				beat()
+			}
 		case <-sig:
 			fmt.Println("\n(=^･ω･^=) Bye for now.")
 			return
