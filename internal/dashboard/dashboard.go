@@ -18,6 +18,9 @@ import (
 //go:embed index.html
 var page []byte
 
+//go:embed mark.png
+var mark []byte
+
 // Server is the dashboard.
 type Server struct {
 	Guard *guard.Guard
@@ -43,6 +46,11 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:")
 		_, _ = w.Write(page)
+	})
+	mux.HandleFunc("GET /mark.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "max-age=86400")
+		_, _ = w.Write(mark)
 	})
 	mux.HandleFunc("GET /api/report", func(w http.ResponseWriter, r *http.Request) {
 		if !s.authorized(r) {
