@@ -90,6 +90,7 @@ type Store struct {
 	Labels  map[string]int            `json:"labels"`
 	ByCC    map[string]int            `json:"byCountry"` // detections per country
 	Total   int                       `json:"total"`
+	Members map[int64]*Member         `json:"members,omitempty"` // Mochi points per Telegram user
 
 	Hashes *collective.HubStore `json:"-"`
 }
@@ -258,6 +259,9 @@ func (s *Store) Beat(id, country string, h collective.Heartbeat, now time.Time) 
 	d.OS, d.Version, d.Mood, d.Face = clip(h.OS, 20), clip(h.Version, 30), clip(h.Mood, 20), clip(h.Face, 20)
 	d.Learning, d.Scans, d.Watched, d.ScanAt = h.Learning, h.Scans, h.Watched, h.ScanAt
 	linked := len(d.Chats) > 0
+	for _, c := range d.Chats {
+		s.activeToday(c, now)
+	}
 	if linked {
 		d.Host = clip(h.Host, 60)
 	}

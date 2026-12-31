@@ -48,6 +48,7 @@ func NewBot(token string, store *Store) (*Bot, error) {
 		{"command": "findings", "description": "Open findings with actions"},
 		{"command": "stats", "description": "Collective statistics"},
 		{"command": "check", "description": "Check a link, wallet address, IP or file hash"},
+		{"command": "points", "description": "Your Mochi points and invite link"},
 		{"command": "unlink", "description": "Unlink a device"},
 		{"command": "help", "description": "How Mamochi works"},
 	}}, nil)
@@ -212,7 +213,9 @@ Then I will tell you here when something needs you, with buttons to act on it.
 
 🐾 Got a sketchy DM, link, wallet address or file? Forward it to me and I will check it.
 
-/devices · /status · /findings · /stats · /check · /unlink`
+🎁 Earn Mochi points and invite friends: /points
+
+/devices · /status · /findings · /stats · /check · /points · /unlink`
 
 // Handle processes one update.
 func (b *Bot) Handle(u update) {
@@ -244,6 +247,13 @@ func (b *Bot) Handle(u update) {
 	}
 	switch cmd {
 	case "/start":
+		if code, ok := strings.CutPrefix(arg, "ref_"); ok {
+			if ok, _ := b.Store.Refer(chat, code, time.Now()); ok {
+				b.Send(chat, "🐾 A friend invited you. Link a Mamochi and keep it on guard for "+itoa(RefActiveDays)+" days: you both get "+itoa(PtsReferral)+" Mochi points.", nil)
+			}
+			b.Send(chat, help, nil)
+			return
+		}
 		if arg != "" {
 			b.link(chat, arg)
 			return
@@ -259,6 +269,8 @@ func (b *Bot) Handle(u update) {
 		b.link(chat, arg)
 	case "/devices", "/status":
 		b.devices(chat)
+	case "/points", "/invite":
+		b.points(chat)
 	case "/findings":
 		b.findings(chat)
 	case "/stats":

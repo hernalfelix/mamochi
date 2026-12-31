@@ -78,13 +78,14 @@ func (b *Bot) forwarded(chat int64, text string, doc *tgDocument) {
 	if len(text) > 4000 {
 		text = text[:4000]
 	}
-	var facts []string
+	var facts, badItems []string
 	bad := 0
 	if b.Lookup != nil {
 		for _, q := range indicators(text, 10) {
 			r := b.Lookup(q)
 			if r.Bad {
 				bad++
+				badItems = append(badItems, q)
 				for _, m := range r.Matches {
 					facts = append(facts, "🚨 "+q+" is a known threat: "+m.Detail+" ("+m.Source+")")
 				}
@@ -106,6 +107,7 @@ func (b *Bot) forwarded(chat int64, text string, doc *tgDocument) {
 			if b.Lookup != nil {
 				if r := b.Lookup(sum); r.Bad {
 					bad++
+					badItems = append(badItems, sum)
 					for _, m := range r.Matches {
 						facts = append(facts, "🚨 The file is known malware: "+m.Detail+" ("+m.Source+")")
 					}
@@ -132,6 +134,9 @@ func (b *Bot) forwarded(chat int64, text string, doc *tgDocument) {
 	msg := head
 	if len(facts) > 0 {
 		msg += "\n\n• " + strings.Join(facts, "\n• ")
+	}
+	if pts := b.Store.Hunt(chat, badItems, time.Now()); pts > 0 {
+		msg += fmt.Sprintf("\n\n🎁 +%d Mochi points for the catch. Thanks for keeping everyone safer.", pts)
 	}
 	if b.Signals == nil {
 		b.Send(chat, msg, nil)
