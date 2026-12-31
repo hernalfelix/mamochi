@@ -67,70 +67,190 @@
     return best;
   }
 
+  // ---------- map ----------
+  const MODES = {
+    attacks: { label: 'Live attacks', sub: 'Hosts attacking, scanning and brute forcing others right now, by country (trusted feeds)', ramp: ['#2a1638', '#5c1f45', '#9c2b55', '#e0446d', '#ff8fab'], unit: 'attackers listed', blip: '#ff8fab' },
+    botnets: { label: 'Botnets & C2', sub: 'Botnet command servers and criminal networks, by country', ramp: ['#2a1d10', '#5a3a12', '#9a6116', '#d4891e', '#ffc46b'], unit: 'servers & networks', blip: '#ffc46b' },
+    exploits: { label: 'Exploited now', sub: 'Vulnerabilities attackers are exploiting in the wild right now (CISA KEV)', ramp: RAMP, unit: '', blip: '#c4b5fd' },
+    devices: { label: 'Protected', sub: 'Mamochi devices by country, online ones glowing', ramp: RAMP, unit: 'devices', blip: '#34d399' },
+    detections: { label: 'Detections', sub: 'What Mamochis caught in the last 24 hours, by country', ramp: RAMP, unit: 'detections', blip: '#f2557a' },
+  };
+  let mode = 'attacks', blipTimer = null, blipIdx = 0, exploitIdx = 0;
+
+  function modeData(s, m) {
+    const out = {};
+    const geo = s.intel?.map?.byCountry || {};
+    if (m === 'attacks') Object.assign(out, geo.attack || {});
+    else if (m === 'botnets') Object.assign(out, geo.botnet || {});
+    else if (m === 'devices') for (const c of s.countries || []) { if (c.devices) out[c.cc] = c.devices; }
+    else if (m === 'detections') for (const c of s.countries || []) { if (c.detections) out[c.cc] = c.detections; }
+    return out;
+  }
+  // Bands of the countries that have any value (40/70/90th percentile), so the map shows
+  // contrast whether counts are tiny or huge.
+  function bucketer(data) {
+    const vals = Object.values(data).filter((v) => v > 0).sort((a, b) => a - b);
+    if (vals.length < 4) return (v) => (v > 0 ? 3 : -1);
+    const q = [0.4, 0.7, 0.9].map((f) => vals[Math.floor(f * (vals.length - 1))]);
+    return (v) => (v <= 0 ? -1 : v <= q[0] ? 0 : v <= q[1] ? 1 : v <= q[2] ? 2 : 3);
+  }
+
+  function modeBar() {
+    const bar = $('mapModes');
+    bar.replaceChildren(...Object.entries(MODES).map(([k, m]) => {
+      const b = el('button', 'mode' + (k === mode ? ' on' : ''), m.label);
+      b.type = 'button'; b.setAttribute('aria-pressed', String(k === mode));
+      b.addEventListener('click', () => { mode = k; blipIdx = 0; modeBar(); if (stats) map(stats); });
+      return b;
+    }));
+  }
+
   async function loadMap() {
     try {
       const txt = await (await fetch('world.svg')).text();
       const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
       const svg = document.importNode(doc.documentElement, true);
       svg.setAttribute('role', 'img');
-      svg.setAttribute('aria-label', 'World map of protected devices');
+      svg.setAttribute('aria-label', 'World threat map');
       for (const p of svg.querySelectorAll('path')) {
         const t = p.querySelector('title');
         names[p.id] = t ? t.textContent : p.id.toUpperCase();
         if (t) t.remove();
         centers[p.id] = largestCenter(p.getAttribute('d'));
         p.addEventListener('mousemove', (e) => {
-          const c = (stats?.countries || []).find((x) => x.cc.toLowerCase() === p.id) || { devices: 0, online: 0, detections: 0 };
-          showTip(e, flag(p.id) + ' ' + names[p.id], [['Devices', fmt(c.devices)], ['Online now', fmt(c.online)], ['Detections', fmt(c.detections)]], svg);
+          const cc = p.id.toUpperCase();
+          const c = (stats?.countries || []).find((x) => x.cc === cc) || { devices: 0, online: 0, detections: 0 };
+          const geo = stats?.intel?.map?.byCountry || {};
+          const rows = [['Attackers listed', fmt(geo.attack?.[cc] || 0)], ['Botnet servers & networks', fmt(geo.botnet?.[cc] || 0)], ['Mamochi devices', fmt(c.devices)], ['Detections (24h)', fmt(c.detections)]];
+          showTip(e, flag(p.id) + ' ' + names[p.id], rows, svg);
         });
         p.addEventListener('mouseleave', hideTip);
       }
-      svg.append(svgEl('g', { id: 'pulses' }));
+      svg.append(svgEl('g', { id: 'pulses' }), svgEl('g', { id: 'blips' }));
       $('mapWrap').replaceChildren(svg);
       mapReady = true;
-      const leg = $('mapLegend');
-      const ramp = el('span', 'ramp');
-      for (const c of RAMP.slice(1)) { const i = el('i'); i.style.background = c; ramp.append(i); }
-      const r1 = el('span'); r1.append('Fewer', ramp, 'More devices');
-      const r2 = el('span'); const sw = el('i', 'sw s-high'); sw.style.borderRadius = '50%'; r2.append(sw, 'Detection (24h)');
-      leg.replaceChildren(r1, r2);
+      modeBar();
       if (stats) map(stats);
     } catch (e) {
       $('mapWrap').replaceChildren(el('div', 'map-loading', 'Map unavailable'));
     }
   }
 
+  function legend(m, max) {
+    const leg = $('mapLegend');
+    if (mode === 'exploits') { leg.replaceChildren(); return; }
+    const ramp = el('span', 'ramp');
+    for (const c of m.ramp.slice(1)) { const i = el('i'); i.style.background = c; ramp.append(i); }
+    const r1 = el('span'); r1.append('Fewer', ramp, max ? 'up to ' + fmt(max) + ' ' + m.unit : 'More');
+    const items = [r1];
+    if (mode === 'attacks') {
+      const live = (stats?.intel?.map?.recent || []).some((e) => e.class === 'attack');
+      const r2 = el('span'); const sw = el('i', 'sw'); sw.style.cssText = 'border-radius:50%;background:' + m.blip; r2.append(sw, live ? 'Newly listed attacker' : 'Most active attacker countries');
+      items.push(r2);
+    }
+    leg.replaceChildren(...items);
+  }
+
   function map(s) {
     if (!mapReady) return;
+    const m = MODES[mode];
+    $('mapSub').textContent = m.sub;
     const svg = $('mapWrap').querySelector('svg');
-    for (const p of svg.querySelectorAll('path')) p.style.fill = '';
-    for (const c of s.countries || []) {
-      const p = svg.getElementById ? svg.getElementById(c.cc.toLowerCase()) : null;
-      if (!p || !c.devices) continue;
-      const b = BUCKETS.findIndex(([lo, hi]) => c.devices >= lo && c.devices <= hi);
-      p.style.fill = RAMP[b + 1];
+    const data = modeData(s, mode);
+    const max = Math.max(0, ...Object.values(data));
+    const bucket = bucketer(data);
+    for (const p of svg.querySelectorAll('path')) {
+      const v = data[p.id.toUpperCase()] || 0;
+      const b = bucket(v);
+      p.style.fill = b < 0 ? '' : m.ramp[b + 1];
     }
+    svg.classList.toggle('dim', mode === 'exploits');
+    legend(m, max);
+
+    // Static pulses: online devices or today's detections.
     const g = svg.querySelector('#pulses');
     g.replaceChildren();
-    const recent = {};
-    for (const e of s.recent || []) {
-      if (Date.now() - new Date(e.at) > 86400e3) continue;
-      const sev = SEV[e.severity] || 'low';
-      const k = (e.country || '').toLowerCase();
-      if (!recent[k] || sev === 'high') recent[k] = sev;
+    const dots = {};
+    if (mode === 'devices') for (const c of s.countries || []) { if (c.online) dots[c.cc.toLowerCase()] = MODES.devices.blip; }
+    if (mode === 'detections') {
+      for (const e of s.recent || []) {
+        if (Date.now() - new Date(e.at) > 86400e3) continue;
+        const sev = SEV[e.severity] || 'low', k = (e.country || '').toLowerCase();
+        if (!dots[k] || sev === 'high') dots[k] = SEVCOL[sev];
+      }
     }
-    for (const [cc, sev] of Object.entries(recent)) {
+    for (const [cc, col] of Object.entries(dots)) {
       const c = centers[cc];
       if (!c) continue;
-      const col = SEVCOL[sev];
       g.append(svgEl('circle', { class: 'pulse-ring', cx: c.x, cy: c.y, r: 6, style: 'stroke:' + col }));
       g.append(svgEl('circle', { class: 'pulse', cx: c.x, cy: c.y, r: 3, style: 'fill:' + col }));
     }
+    exploits(s);
+    blips();
+
     let empty = $('mapWrap').querySelector('.map-empty');
-    if (!s.devices.total) {
-      if (!empty) { empty = el('div', 'map-empty', 'Waiting for the first Mamochis to come online'); $('mapWrap').append(empty); }
+    const msg = (mode === 'devices' || mode === 'detections') && !s.devices.total ? 'Waiting for the first Mamochis to come online'
+      : (mode === 'attacks' || mode === 'botnets') && !s.intel?.map ? 'Placing threat intel on the map…' : '';
+    if (msg) {
+      if (!empty) { empty = el('div', 'map-empty'); $('mapWrap').append(empty); }
+      empty.textContent = msg;
     } else if (empty) empty.remove();
   }
+
+  // Live attacks: replay newly listed attackers; between feed updates, cycle
+  // through the countries with the most listed attackers.
+  function blipQueue() {
+    const mp = stats?.intel?.map;
+    if (!mp) return [];
+    const cls = mode === 'botnets' ? 'botnet' : 'attack';
+    const ev = (mp.recent || []).filter((e) => e.class === cls);
+    if (ev.length) return ev.map((e) => ({ cc: e.cc, text: flag(e.cc) + ' ' + country(e.cc.toLowerCase()) + ' · new ' + (cls === 'attack' ? 'attacker' : 'botnet server') + ' listed by ' + e.source + ' · ' + ago(e.at) }));
+    const top = Object.entries(mp.byCountry?.[cls] || {}).sort((a, b) => b[1] - a[1]).slice(0, 25);
+    return top.map(([cc, n]) => ({ cc, text: flag(cc) + ' ' + country(cc.toLowerCase()) + ' · ' + fmt(n) + ' ' + MODES[mode].unit }));
+  }
+  function blips() {
+    const on = mode === 'attacks' || mode === 'botnets';
+    const tick = $('mapTicker');
+    tick.hidden = !on;
+    if (!on) { clearInterval(blipTimer); blipTimer = null; const g = document.querySelector('#blips'); if (g) g.replaceChildren(); return; }
+    if (blipTimer) return;
+    const step = () => {
+      const q = blipQueue();
+      const g = document.querySelector('#blips');
+      if (!q.length || !g) return;
+      const item = q[blipIdx++ % q.length];
+      const c = centers[item.cc.toLowerCase()];
+      tick.textContent = item.text;
+      if (!c) return;
+      const col = MODES[mode].blip;
+      const jx = (Math.random() - 0.5) * 10, jy = (Math.random() - 0.5) * 6;
+      const ring = svgEl('circle', { class: 'blip', cx: c.x + jx, cy: c.y + jy, r: 2, style: 'stroke:' + col });
+      const dot = svgEl('circle', { class: 'blip-dot', cx: c.x + jx, cy: c.y + jy, r: 2.2, style: 'fill:' + col });
+      g.append(ring, dot);
+      setTimeout(() => { ring.remove(); dot.remove(); }, 2200);
+    };
+    step();
+    blipTimer = setInterval(step, 650);
+  }
+
+  function exploits(s) {
+    const box = $('mapExploits');
+    const vulns = s.intel?.vulns || [];
+    if (mode !== 'exploits' || !vulns.length) { box.hidden = true; return; }
+    box.hidden = false;
+    const head = el('div', 'mx-head');
+    head.append(el('b', null, fmt(s.intel.vulns30d) + ' exploited bugs added in 30 days'), el('span', null, fmt(s.intel.vulnTotal) + ' in the catalog · CISA KEV'));
+    const list = el('ol');
+    vulns.slice(0, 9).forEach((v, i) => {
+      const li = el('li', i === exploitIdx % Math.min(9, vulns.length) ? 'hot' : '');
+      const top = el('div'); top.append(el('code', null, v.cve), el('span', 'when', v.added));
+      if (v.ransomware) top.append(el('span', 'rw', 'ransomware'));
+      li.append(top, el('p', null, v.vendor + ' ' + v.product + ': ' + v.name));
+      list.append(li);
+    });
+    box.replaceChildren(head, list);
+  }
+  setInterval(() => { exploitIdx++; if (mode === 'exploits' && stats) exploits(stats); }, 2500);
 
   // ---------- feed ----------
   let feedKey = null;
