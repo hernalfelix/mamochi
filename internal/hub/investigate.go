@@ -19,6 +19,8 @@ type Investigation struct {
 	OS      string                    `json:"os"`
 	Finding collective.FindingSummary `json:"finding"` // scrubbed
 	Facts   []string                  `json:"facts"`
+	Fixes   []string                  `json:"fixes"` // actions Mochi may offer as the fix
+	Actions []string                  `json:"-"`     // the finding's own actions
 	Created time.Time                 `json:"created"`
 	Claimed time.Time                 `json:"-"`
 	Done    bool                      `json:"-"`
@@ -148,7 +150,7 @@ func (b *Bot) investigate(chat int64, short, findingID string) {
 	for _, w := range f.Why {
 		sf.Why = append(sf.Why, sc.Text(w))
 	}
-	inv := &Investigation{Chat: chat, Device: d.ID, OS: d.OS, Finding: sf, Facts: facts, Created: time.Now()}
+	inv := &Investigation{Chat: chat, Device: d.ID, OS: d.OS, Finding: sf, Facts: facts, Fixes: fixesFor(f.Actions), Actions: f.Actions, Created: time.Now()}
 	if err := b.Signals.addInvestigation(inv); err != nil {
 		b.Send(chat, msg+"\n\n"+err.Error(), nil)
 		return
@@ -161,6 +163,7 @@ type InvestigationResult struct {
 	Summary   string `json:"summary"`
 	Risk      string `json:"risk"`      // low, medium, high
 	Recommend string `json:"recommend"` // what to do, in plain words
+	Fix       string `json:"fix"`       // one of Investigation.Fixes, or empty
 	By        string `json:"by"`
 }
 
@@ -174,7 +177,43 @@ func (b *Bot) deliverInvestigation(inv *Investigation, r InvestigationResult) {
 		msg += "\n\n👉 " + clipText(r.Recommend, 400)
 	}
 	msg += "\n\nRisk: " + strings.ToUpper(orDash(r.Risk)) + " · AI analysis, you decide."
-	b.Send(inv.Chat, msg, nil)
+	b.Send(inv.Chat, msg, fixButtons(inv, r))
+}
+
+// fixRemedies are the actions "Fix with Mochi" may run. They are the
+// agent's own built-in, reversible-or-contained responses; the AI only picks
+// one of them and the user still has to tap.
+var fixRemedies = map[string]string{"quarantine": "quarantine the file", "kill": "stop the process", "disable": "disable the startup entry"}
+
+func fixesFor(actions []string) []string {
+	var out []string
+	for _, a := range actions {
+		if _, ok := fixRemedies[a]; ok {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func fixButtons(inv *Investigation, r InvestigationResult) [][]Button {
+	if len(inv.Device) < 10 || r.Risk == "low" {
+		return nil
+	}
+	ok := false
+	for _, f := range inv.Fixes {
+		ok = ok || f == r.Fix
+	}
+	if !ok {
+		return nil
+	}
+	pre := "a:" + inv.Device[:10] + ":" + inv.Finding.ID + ":"
+	row := []Button{{Text: "🛠 Fix with Mochi (" + fixRemedies[r.Fix] + ")", Data: pre + r.Fix}}
+	for _, a := range inv.Actions {
+		if a == "trust" {
+			row = append(row, Button{Text: actionLabel["trust"], Data: pre + "trust"})
+		}
+	}
+	return [][]Button{row}
 }
 
 func orDash(s string) string {
