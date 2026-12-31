@@ -30,8 +30,19 @@ func siteHandler(site fs.FS) http.Handler {
 	started := time.Now()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
+		// Clean URLs: /docs serves docs.html, and old .html links redirect.
+		if strings.HasSuffix(p, ".html") {
+			clean := strings.TrimSuffix(strings.TrimSuffix(p, ".html"), "index")
+			if q := r.URL.RawQuery; q != "" {
+				clean += "?" + q
+			}
+			http.Redirect(w, r, clean, http.StatusMovedPermanently)
+			return
+		}
 		if strings.HasSuffix(p, "/") {
 			p += "index.html"
+		} else if _, ok := pages[p+".html"]; ok {
+			p += ".html"
 		}
 		if body, ok := pages[p]; ok {
 			w.Header().Set("Cache-Control", "no-cache")
