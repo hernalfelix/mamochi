@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/hernalfelix/mamochi/internal/collective"
+	"github.com/hernalfelix/mamochi/internal/detect"
 	"github.com/hernalfelix/mamochi/internal/geo"
 )
 
@@ -378,6 +379,7 @@ func (m *Manager) rebuild() {
 			feed.Sources = append(feed.Sources, collective.IntelSource{ID: s.ID, Name: s.Name, Kind: s.Kind, Detail: s.Detail, Severity: s.Severity, Hashes: l.parsed.Hashes})
 		}
 	}
+	feed.Vulns = m.recentVulnsLocked(180)
 	m.mu.RUnlock()
 
 	dh := make([]domainEntry, 0, len(domains))
@@ -409,6 +411,24 @@ func (m *Manager) rebuild() {
 	m.ips, m.nets, m.domains, m.dhashes, m.addrs, m.hashes = ips, nets, domains, dh, addrs, hashes
 	m.feed, m.feedETag = body, `"`+hex.EncodeToString(sum[:8])+`"`
 	m.mu.Unlock()
+}
+
+// recentVulnsLocked lists exploited vulnerabilities added in the last
+// days. Called with m.mu held.
+func (m *Manager) recentVulnsLocked(days int) []detect.ExploitedVuln {
+	cut := time.Now().UTC().AddDate(0, 0, -days).Format("2006-01-02")
+	var out []detect.ExploitedVuln
+	for _, l := range m.data {
+		if l.src.Kind != KindVuln {
+			continue
+		}
+		for _, v := range l.parsed.Vulns {
+			if v.Added >= cut {
+				out = append(out, detect.ExploitedVuln{CVE: v.CVE, Vendor: v.Vendor, Product: v.Product, Name: v.Name, Added: v.Added, Ransomware: v.Ransomware})
+			}
+		}
+	}
+	return out
 }
 
 // Rebuild recomputes indexes, for example after the geo database loads.

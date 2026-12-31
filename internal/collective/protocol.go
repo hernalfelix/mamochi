@@ -1,6 +1,10 @@
 package collective
 
-import "time"
+import (
+	"time"
+
+	"github.com/hernalfelix/mamochi/internal/detect"
+)
 
 // Heartbeat is what a device sends every few seconds while it watches.
 //
@@ -67,6 +71,9 @@ type LinkReply struct {
 type IntelFeed struct {
 	Generated time.Time     `json:"generated"`
 	Sources   []IntelSource `json:"sources"`
+	// Vulns are recently added actively exploited vulnerabilities. Devices
+	// match them against their own software inventory locally.
+	Vulns []detect.ExploitedVuln `json:"vulns,omitempty"`
 }
 
 // IntelSource is one list from one provider.

@@ -19,7 +19,7 @@ func isSnapshotKind(k baseline.Kind) bool {
 	switch k {
 	case baseline.NetworkIOC, baseline.AIShell, baseline.ShellBurst, baseline.CredentialRead,
 		baseline.Miner, baseline.ReverseShell, baseline.MalwareFile,
-		baseline.HackTool, baseline.AIAttack, baseline.Rootkit:
+		baseline.HackTool, baseline.AIAttack, baseline.Rootkit, baseline.ExploitedSoftware:
 		return true
 	}
 	return false

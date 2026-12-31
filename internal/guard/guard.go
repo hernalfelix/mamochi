@@ -14,6 +14,7 @@ import (
 	"github.com/hernalfelix/mamochi/internal/respond"
 	"github.com/hernalfelix/mamochi/internal/rootkit"
 	"github.com/hernalfelix/mamochi/internal/sensor"
+	"github.com/hernalfelix/mamochi/internal/software"
 	"github.com/hernalfelix/mamochi/internal/state"
 )
 
@@ -30,6 +31,34 @@ type Guard struct {
 
 	rootkitAt    time.Time
 	rootkitFound []detect.Finding
+
+	// Software is replaceable in tests; nil uses software.Inventory.
+	Software    func() []detect.Software
+	softwareAt  time.Time
+	softwareInv []detect.Software
+}
+
+// softwareEvery limits how often installed software is listed.
+const softwareEvery = 6 * time.Hour
+
+// exploitedFindings compares installed software with the exploited
+// vulnerability catalog from the intel feed, locally.
+func (g *Guard) exploitedFindings(trusted map[string]string) []detect.Finding {
+	if g.Intel == nil {
+		return nil
+	}
+	vulns := g.Intel.Vulns()
+	if len(vulns) == 0 {
+		return nil
+	}
+	if g.softwareAt.IsZero() || time.Since(g.softwareAt) >= softwareEvery {
+		list := g.Software
+		if list == nil {
+			list = software.Inventory
+		}
+		g.softwareInv, g.softwareAt = list(), time.Now()
+	}
+	return detect.ExploitedFindings(g.softwareInv, vulns, time.Now(), trusted)
 }
 
 // rootkitEvery limits the (relatively costly) rootkit sweep.
@@ -107,6 +136,7 @@ func (g *Guard) Scan() (state.Report, error) {
 		r.Findings = append(r.Findings, detect.Behavior(snap, g.Intel, b.Trusted)...)
 		r.Findings = append(r.Findings, g.malwareFindings(b)...)
 		r.Findings = append(r.Findings, g.rootkitFindings(b.Trusted)...)
+		r.Findings = append(r.Findings, g.exploitedFindings(b.Trusted)...)
 		sortFindings(r.Findings)
 		b.Scans++
 	}

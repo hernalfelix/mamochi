@@ -18,6 +18,7 @@ import (
 )
 
 type intelIndex struct {
+	vulns   []detect.ExploitedVuln
 	sources []IntelSource
 	ips     map[string]int
 	nets    []netEntry
@@ -36,7 +37,7 @@ type hashRef struct {
 }
 
 func buildIndex(f IntelFeed) *intelIndex {
-	ix := &intelIndex{sources: f.Sources, ips: map[string]int{}, hashes: map[string]hashRef{}}
+	ix := &intelIndex{sources: f.Sources, vulns: f.Vulns, ips: map[string]int{}, hashes: map[string]hashRef{}}
 	for i, s := range f.Sources {
 		switch s.Kind {
 		case "ip":
@@ -127,6 +128,16 @@ func (c *Client) IP(ip string) (detect.Verdict, bool) {
 		}
 	}
 	return detect.Verdict{}, false
+}
+
+// Vulns returns the recently exploited vulnerabilities from the intel feed.
+func (c *Client) Vulns() []detect.ExploitedVuln {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.intel == nil {
+		return nil
+	}
+	return c.intel.vulns
 }
 
 // IntelSize is how many indicators the local intel cache holds.

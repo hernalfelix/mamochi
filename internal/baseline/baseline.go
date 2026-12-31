@@ -32,16 +32,17 @@ const (
 	DeletedFile    Kind = "deleted-file"
 
 	// Kinds found by looking at a whole snapshot rather than a diff.
-	NetworkIOC     Kind = "network-ioc"
-	AIShell        Kind = "ai-shell"
-	ShellBurst     Kind = "shell-burst"
-	CredentialRead Kind = "credential-access"
-	Miner          Kind = "crypto-miner"
-	ReverseShell   Kind = "reverse-shell"
-	MalwareFile    Kind = "malware-file"
-	HackTool       Kind = "ai-hack-framework"
-	AIAttack       Kind = "ai-attack-tool"
-	Rootkit        Kind = "rootkit"
+	NetworkIOC        Kind = "network-ioc"
+	AIShell           Kind = "ai-shell"
+	ShellBurst        Kind = "shell-burst"
+	CredentialRead    Kind = "credential-access"
+	Miner             Kind = "crypto-miner"
+	ReverseShell      Kind = "reverse-shell"
+	MalwareFile       Kind = "malware-file"
+	HackTool          Kind = "ai-hack-framework"
+	AIAttack          Kind = "ai-attack-tool"
+	Rootkit           Kind = "rootkit"
+	ExploitedSoftware Kind = "exploited-software"
 )
 
 // Change is one difference between the baseline and a snapshot.
