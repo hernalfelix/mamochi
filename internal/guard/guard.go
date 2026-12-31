@@ -6,6 +6,7 @@ package guard
 import (
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/hernalfelix/mamochi/internal/baseline"
@@ -38,6 +39,43 @@ type Guard struct {
 	softwareInv []detect.Software
 
 	scrubber *collective.Scrubber
+
+	// recent keeps findings for a day after they leave the scan, so a
+	// button tapped on a short-lived alert (an attacker's connection that
+	// already closed) still works.
+	recentMu sync.Mutex
+	recent   map[string]recentFinding
+}
+
+type recentFinding struct {
+	f    detect.Finding
+	seen time.Time
+}
+
+const recentFor = 24 * time.Hour
+
+func (g *Guard) remember(fs []detect.Finding) {
+	g.recentMu.Lock()
+	defer g.recentMu.Unlock()
+	if g.recent == nil {
+		g.recent = map[string]recentFinding{}
+	}
+	now := time.Now()
+	for _, f := range fs {
+		g.recent[f.ID] = recentFinding{f, now}
+	}
+	for id, r := range g.recent {
+		if now.Sub(r.seen) > recentFor || len(g.recent) > 500 {
+			delete(g.recent, id)
+		}
+	}
+}
+
+func (g *Guard) recalled(id string) (detect.Finding, bool) {
+	g.recentMu.Lock()
+	defer g.recentMu.Unlock()
+	r, ok := g.recent[id]
+	return r.f, ok
 }
 
 // softwareEvery limits how often installed software is listed.
@@ -140,6 +178,7 @@ func (g *Guard) Scan() (state.Report, error) {
 		r.Findings = append(r.Findings, g.rootkitFindings(b.Trusted)...)
 		r.Findings = append(r.Findings, g.exploitedFindings(b.Trusted)...)
 		sortFindings(r.Findings)
+		g.remember(r.Findings)
 		b.Scans++
 	}
 	r.Watched["indicators"] = g.Intel.IntelSize()
@@ -186,7 +225,10 @@ func (g *Guard) Find(id string) (detect.Finding, error) {
 			return f, nil
 		}
 	}
-	return detect.Finding{}, fmt.Errorf("no finding %s in the latest scan", id)
+	if f, ok := g.recalled(id); ok {
+		return f, nil
+	}
+	return detect.Finding{}, fmt.Errorf("that alert has expired; it is no longer in the scan")
 }
 
 // Act carries out an action on a finding and removes it from the report.

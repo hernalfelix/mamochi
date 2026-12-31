@@ -80,3 +80,23 @@ func TestTrustSilencesFinding(t *testing.T) {
 		t.Fatalf("trusted listener must stay quiet, got %+v", r.Findings)
 	}
 }
+
+func TestActOnClosedAlert(t *testing.T) {
+	g, _ := Open(state.Dir(t.TempDir()))
+	snap := sensor.Snapshot{TakenAt: time.Now()}
+	g.Collect = func(sensor.Options) sensor.Snapshot { return snap }
+	for i := 0; i < baseline.LearningScans; i++ {
+		g.Scan()
+	}
+	snap.Listeners = []sensor.Listener{{Addr: "0.0.0.0", Port: 8443, PID: 5, Exe: "/usr/bin/app"}}
+	r, _ := g.Scan()
+	if len(r.Findings) != 1 {
+		t.Fatalf("expected the new listener, got %+v", r.Findings)
+	}
+	id := r.Findings[0].ID
+	snap.Listeners = nil // the alert closes before the user taps
+	g.Scan()
+	if _, err := g.Act(id, detect.Trust); err != nil {
+		t.Fatalf("a recently closed alert must still be actionable: %v", err)
+	}
+}
