@@ -2,6 +2,7 @@ package intel
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -151,5 +152,26 @@ func TestHistory(t *testing.T) {
 	m2.LoadCache()
 	if len(m2.History().Days) != 1 {
 		t.Fatal("history not persisted")
+	}
+}
+
+func TestNewKeyedParsers(t *testing.T) {
+	sc := "/tmp/claude-1000/s/075560514708/scratchpad/"
+	for name, f := range map[string]func([]byte) (Parsed, error){
+		"otx.json": parseOTX("FileHash-SHA256"), "aipdb.json": parseAbuseIPDB,
+	} {
+		b, err := os.ReadFile(sc + name)
+		if err != nil {
+			t.Skip("sample files not present")
+		}
+		p, err := f(b)
+		if err != nil || len(p.Items)+len(p.Hashes) == 0 {
+			t.Fatalf("%s: %v %d", name, err, len(p.Items)+len(p.Hashes))
+		}
+		t.Logf("%s: %d items %d hashes", name, len(p.Items), len(p.Hashes))
+	}
+	p, err := parseURLhaus([]byte(`{"query_status":"ok","urls":[{"host":"Evil.example.com","url_status":"online","tags":["Mozi"]},{"host":"1.2.3.4","url_status":"online"},{"host":"gone.example","url_status":"offline"}]}`))
+	if err != nil || len(p.Items) != 1 || p.Items[0] != "evil.example.com" {
+		t.Fatalf("%v %v", err, p.Items)
 	}
 }

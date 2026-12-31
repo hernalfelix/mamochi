@@ -114,6 +114,149 @@ func DefaultSources() []Source {
 		{ID: "threatfox", Name: "abuse.ch ThreatFox", Home: "https://threatfox.abuse.ch/", License: "CC0",
 			Kind: KindIP, Detail: "malware command server", Severity: "critical", Every: time.Hour, KeyEnv: "ABUSECH_AUTH_KEY", KeyHeader: "Auth-Key",
 			URLs: []string{"https://threatfox-api.abuse.ch/api/v1/"}, Method: "POST", Body: `{"query":"get_iocs","days":3}`, Parse: parseThreatFox},
+		{ID: "urlhaus", Name: "abuse.ch URLhaus", Home: "https://urlhaus.abuse.ch/", License: "CC0",
+			Kind: KindDomain, Detail: "malware download site", Severity: "critical", Every: time.Hour, KeyEnv: "ABUSECH_AUTH_KEY", KeyHeader: "Auth-Key",
+			URLs: []string{"https://urlhaus-api.abuse.ch/v1/urls/recent/limit/1000/"}, Parse: parseURLhaus},
+		{ID: "abuseipdb", Name: "AbuseIPDB", Home: "https://www.abuseipdb.com/", License: "AbuseIPDB free tier, attribution",
+			Kind: KindIP, Detail: "attacker reported by many networks (AbuseIPDB confidence 100%)", Severity: "medium", Every: 6 * time.Hour, KeyEnv: "ABUSEIPDB_API_KEY", KeyHeader: "Key",
+			URLs: []string{"https://api.abuseipdb.com/api/v2/blacklist?confidenceMinimum=100&limit=10000"}, Parse: parseAbuseIPDB},
+		{ID: "otx-hashes", Name: "AlienVault OTX pulses", Home: "https://otx.alienvault.com/", License: "OTX terms",
+			Kind: KindHash, Detail: "malware from a community threat report", Severity: "high", Every: 2 * time.Hour, KeyEnv: "OTX_API_KEY", KeyHeader: "X-OTX-API-KEY",
+			URLs: []string{otxURL}, Parse: parseOTX("FileHash-SHA256")},
+		{ID: "otx-domains", Name: "AlienVault OTX pulses", Home: "https://otx.alienvault.com/", License: "OTX terms",
+			Kind: KindDomain, Detail: "malicious site from a community threat report", Severity: "high", Every: 2 * time.Hour, KeyEnv: "OTX_API_KEY", KeyHeader: "X-OTX-API-KEY",
+			URLs: []string{otxURL}, Parse: parseOTX("domain", "hostname")},
+		{ID: "otx-ips", Name: "AlienVault OTX pulses", Home: "https://otx.alienvault.com/", License: "OTX terms",
+			Kind: KindIP, Detail: "malicious server from a community threat report", Severity: "high", Every: 2 * time.Hour, KeyEnv: "OTX_API_KEY", KeyHeader: "X-OTX-API-KEY",
+			URLs: []string{otxURL}, Parse: parseOTX("IPv4")},
+	}
+}
+
+const otxURL = "https://otx.alienvault.com/api/v1/pulses/subscribed?limit=50&page=1"
+
+func parseURLhaus(b []byte) (Parsed, error) {
+	var doc struct {
+		Status string `json:"query_status"`
+		URLs   []struct {
+			Host   string   `json:"host"`
+			Status string   `json:"url_status"`
+			Tags   []string `json:"tags"`
+		} `json:"urls"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return Parsed{}, err
+	}
+	if doc.Status != "ok" {
+		return Parsed{}, errors.New("urlhaus: " + doc.Status)
+	}
+	p := Parsed{Families: map[string]int{}}
+	seen := map[string]bool{}
+	for _, u := range doc.URLs {
+		h := strings.ToLower(u.Host)
+		if u.Status == "offline" || seen[h] || !isDomain(h) {
+			continue
+		}
+		seen[h] = true
+		p.Items = append(p.Items, h)
+		for _, t := range u.Tags {
+			p.Families[t]++
+		}
+	}
+	return p, nil
+}
+
+func parseAbuseIPDB(b []byte) (Parsed, error) {
+	var doc struct {
+		Data []struct {
+			IP string `json:"ipAddress"`
+		} `json:"data"`
+		Errors []struct {
+			Detail string `json:"detail"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return Parsed{}, err
+	}
+	if len(doc.Errors) > 0 {
+		return Parsed{}, errors.New("abuseipdb: " + doc.Errors[0].Detail)
+	}
+	var p Parsed
+	for _, d := range doc.Data {
+		if isIP(d.IP) && !strings.Contains(d.IP, ":") {
+			p.Items = append(p.Items, d.IP)
+		}
+	}
+	return p, nil
+}
+
+// parseOTX extracts indicators of the given OTX types from subscribed pulses.
+func parseOTX(types ...string) func([]byte) (Parsed, error) {
+	want := map[string]bool{}
+	for _, t := range types {
+		want[t] = true
+	}
+	return func(b []byte) (Parsed, error) {
+		var doc struct {
+			Results []struct {
+				Families []json.RawMessage `json:"malware_families"`
+				Indicators []struct {
+					Indicator string `json:"indicator"`
+					Type      string `json:"type"`
+				} `json:"indicators"`
+			} `json:"results"`
+			Detail string `json:"detail"`
+		}
+		if err := json.Unmarshal(b, &doc); err != nil {
+			return Parsed{}, err
+		}
+		if doc.Results == nil && doc.Detail != "" {
+			return Parsed{}, errors.New("otx: " + doc.Detail)
+		}
+		p := Parsed{Families: map[string]int{}}
+		seen := map[string]bool{}
+		for _, r := range doc.Results {
+			fam := ""
+			if len(r.Families) > 0 {
+				// Either "Name" or {"display_name": "Name", ...}.
+				var name string
+				var obj struct {
+					Name string `json:"display_name"`
+				}
+				if json.Unmarshal(r.Families[0], &name) == nil {
+					fam = name
+				} else if json.Unmarshal(r.Families[0], &obj) == nil {
+					fam = obj.Name
+				}
+				if len(fam) > 60 {
+					fam = fam[:60]
+				}
+			}
+			for _, in := range r.Indicators {
+				v := strings.ToLower(strings.TrimSpace(in.Indicator))
+				if !want[in.Type] || seen[v] {
+					continue
+				}
+				seen[v] = true
+				switch in.Type {
+				case "FileHash-SHA256":
+					if len(v) == 64 {
+						p.Hashes = append(p.Hashes, collective.HashItem{SHA256: v, Family: fam})
+					}
+				case "IPv4":
+					if isIP(v) && !collective.IsPrivateAddr(v) {
+						p.Items = append(p.Items, v)
+					}
+				default:
+					if isDomain(v) {
+						p.Items = append(p.Items, v)
+					}
+				}
+			}
+			if fam != "" {
+				p.Families[fam]++
+			}
+		}
+		return p, nil
 	}
 }
 
