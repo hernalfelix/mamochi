@@ -37,6 +37,7 @@ drainers.
 | AI hacking frameworks | ARTEX and its forks, PentAGI, HexStrike AI, Strix, CAI, PentestGPT and Villager running or on disk, and any AI agent that launches attack tools such as nmap, sqlmap, nuclei, hydra or Metasploit |
 | Rootkits (Linux) | processes hidden from the process list, kernel modules hidden from the module list, known rootkit modules (Diamorphine, Reptile, Suterusu, ...), `ld.so.preload` library hijacks and rootkit files |
 | Network | connections to botnet command servers, hijacked networks and known attackers from trusted intel feeds |
+| Bait files | fake wallet, seed phrase and key files that only a stealer or a misled AI agent would open (`mamochi bait on`) |
 | File integrity | every file in folders you protect (`mamochi protect FOLDER`): changes, new files and deletions |
 
 ### Antivirus
@@ -55,6 +56,25 @@ Downloads or on the Desktop is scanned within about two seconds of the
 download finishing, and the alert reaches your Telegram right away. One
 tap on Quarantine and the file is locked away (reversible with
 `mamochi restore`). New programs are scanned on every regular scan.
+
+### Bait
+
+`mamochi bait on` plants a few fake wallet and key files in your home
+folder. They hold nothing real: the seed phrase is not a valid phrase and
+the private key is one digit short, so no wallet accepts them. When a
+program opens one you get an alert right away, and Mamochi points out when
+the program was started by an AI agent.
+
+- Linux: names the exact program, without root, and offers to stop it. A few
+  programs that open files without waiting (GNU `grep`, for example) and
+  programs of other users are reported without a name.
+- macOS and Windows: Mamochi can only see that a bait was read, not by whom,
+  and only if the system records read times. Many Windows computers do not;
+  there `mamochi bait on` says so and stays off.
+- Search indexers and known backup tools are ignored. Anything else you
+  trust once stays quiet.
+
+Bait is off until you turn it on. `mamochi bait off` removes the files.
 
 ### Trusted intel
 
@@ -132,6 +152,7 @@ mamochi               # start watching (or double-click the download)
 mamochi scan          # look once
 mamochi scan-files    # full antivirus scan
 mamochi protect DIR   # file integrity for a folder
+mamochi bait on       # fake wallet files that catch stealers
 mamochi check THING   # is this link, wallet, IP or file known bad?
 mamochi install       # start at every login (no admin needed)
 mamochi dashboard     # local page on 127.0.0.1

@@ -43,6 +43,7 @@ const (
 	AIAttack          Kind = "ai-attack-tool"
 	Rootkit           Kind = "rootkit"
 	ExploitedSoftware Kind = "exploited-software"
+	BaitTouched       Kind = "bait-touched"
 )
 
 // Change is one difference between the baseline and a snapshot.

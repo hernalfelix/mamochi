@@ -66,6 +66,7 @@ type Finding struct {
 	SHA256   string          `json:"sha256,omitempty"`
 	Path     string          `json:"path,omitempty"`
 	PID      int32           `json:"pid,omitempty"`
+	Started  int64           `json:"started,omitempty"` // process start time in ms, when known
 	Category string          `json:"category,omitempty"`
 	Update   *Software       `json:"update,omitempty"` // program to update, for exploited software
 	Change   baseline.Change `json:"change"`

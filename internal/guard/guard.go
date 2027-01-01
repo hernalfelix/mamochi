@@ -177,10 +177,12 @@ func (g *Guard) Scan() (state.Report, error) {
 		r.Findings = append(r.Findings, g.malwareFindings(b)...)
 		r.Findings = append(r.Findings, g.rootkitFindings(b.Trusted)...)
 		r.Findings = append(r.Findings, g.exploitedFindings(b.Trusted)...)
-		sortFindings(r.Findings)
-		g.remember(r.Findings)
 		b.Scans++
 	}
+	// Bait counts while learning too: nothing normal opens it.
+	r.Findings = append(r.Findings, g.baitFindings(b.Trusted)...)
+	sortFindings(r.Findings)
+	g.remember(r.Findings)
 	r.Watched["indicators"] = g.Intel.IntelSize()
 	r.Watched["protectedDirs"] = len(g.Options.ProtectedDirs)
 	r.Watched["conns"] = len(snap.Conns)
@@ -215,6 +217,9 @@ func withoutSelf(cs []baseline.Change) []baseline.Change {
 func (g *Guard) Find(id string) (detect.Finding, error) {
 	if f, ok := g.loadMalware()[id]; ok {
 		return f, nil
+	}
+	if h, ok := g.loadBaitHits()[id]; ok {
+		return h.Finding, nil
 	}
 	r, err := g.Dir.LoadReport()
 	if err != nil {
@@ -261,6 +266,9 @@ func (g *Guard) Act(id string, action detect.Action) (string, error) {
 		}
 		msg = "Trusted. Mamochi will treat this as normal from now on."
 	case detect.Kill:
+		if err := sameProcess(f); err != nil {
+			return "", err
+		}
 		if err := respond.Kill(f.PID, f.Path); err != nil {
 			return "", err
 		}
@@ -314,6 +322,7 @@ func (g *Guard) Act(id string, action detect.Action) (string, error) {
 	if err := b.Save(g.Dir.Baseline()); err != nil {
 		return "", err
 	}
+	g.forgetBaitHit(f.ID)
 	if confirmedBad && f.SHA256 != "" && g.Config.HubURL != "" {
 		if err := g.Intel.Push([]collective.Sighting{{SHA256: f.SHA256, Verdict: collective.Malicious, Kind: string(f.Change.Kind)}}); err == nil {
 			msg += " Reported to the collective."

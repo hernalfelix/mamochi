@@ -20,7 +20,7 @@ import (
 	"github.com/hernalfelix/mamochi/internal/state"
 )
 
-var version = "0.3.0"
+var version = "0.4.0"
 
 // defaultHub is the hub used when the user has not set one. Release builds
 // set it with -ldflags "-X main.defaultHub=https://...".
@@ -36,6 +36,7 @@ Usage:
   mamochi check THING            check a link, domain, IP, wallet address or file
   mamochi protect FOLDER         watch every file in a folder for changes (file integrity)
   mamochi unprotect FOLDER       stop protecting a folder
+  mamochi bait on|off|status     fake wallet files that catch stealers and rogue AI agents
   mamochi install                start Mamochi automatically when you log in
   mamochi uninstall              remove the automatic start
   mamochi intel                  update and show the trusted threat intel
@@ -177,6 +178,8 @@ func main() {
 		for _, d := range g.Config.ProtectedDirs {
 			fmt.Println(d)
 		}
+	case "bait":
+		baitCmd(g, args)
 	case "install":
 		exe, err := os.Executable()
 		if err != nil {
@@ -308,6 +311,19 @@ func watch(g *guard.Guard) {
 	rt := g.NewRealtime()
 	rt.Poll(time.Now())
 	fmt.Printf("(=^･ω･^=) Real-time protection on for %s\n", strings.Join(rt.Dirs, ", "))
+	bw := g.NewBaitWatch()
+	syncBait := func() {
+		if !bw.Sync() {
+			return
+		}
+		switch {
+		case bw.Err != nil:
+			fmt.Fprintln(os.Stderr, "bait:", bw.Err)
+		case bw.Files > 0:
+			fmt.Printf("(=^･ω･^=) Watching %d bait file(s).\n", bw.Files)
+		}
+	}
+	syncBait()
 	scanT := time.NewTicker(every)
 	beatT := time.NewTicker(2 * time.Second)
 	rtT := time.NewTicker(time.Second)
@@ -316,7 +332,24 @@ func watch(g *guard.Guard) {
 	defer rtT.Stop()
 	for {
 		select {
+		case t, ok := <-bw.Touches():
+			if !ok {
+				bw.Ended()
+				continue
+			}
+			if f, alert := g.BaitTouched(t); alert {
+				fmt.Printf("[%s] (=`ω´=) %s %s\n", time.Now().Format("15:04:05"), strings.ToUpper(f.Severity.String()), f.Title)
+				for _, w := range f.Why {
+					fmt.Printf("           %s\n", w)
+				}
+				if r, err := g.Dir.LoadReport(); err == nil {
+					last = r
+				}
+				hotUntil = time.Now().Add(2 * time.Minute)
+				beat()
+			}
 		case <-rtT.C:
+			syncBait()
 			if fs := rt.Poll(time.Now()); len(fs) > 0 {
 				for _, f := range fs {
 					fmt.Printf("[%s] (=`ω´=) %s caught the moment it landed: %s\n", time.Now().Format("15:04:05"), strings.ToUpper(f.Severity.String()), f.Title)
