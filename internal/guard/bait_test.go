@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"net"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -13,7 +14,24 @@ import (
 	"github.com/hernalfelix/mamochi/internal/state"
 )
 
+// alone keeps tests of other packages from watching bait at the same time:
+// two watchers on one computer can mix up each other's paused programs.
+func alone(t *testing.T) {
+	for i := 0; i < 600; i++ {
+		l, err := net.Listen("unix", "@mamochi-bait-test")
+		if err == nil {
+			t.Cleanup(func() { l.Close() })
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("another bait test is stuck")
+}
+
 func TestBaitEndToEnd(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		alone(t)
+	}
 	if runtime.GOOS != "linux" {
 		t.Skip("naming the program works on Linux only")
 	}

@@ -118,12 +118,13 @@ func (l *leased) caught() []Touch {
 	// were waiting for this one can now hold it, read on or exit. Whether
 	// they still look paused proves nothing: looking at a thread can wake it
 	// for a moment, and a stealer may be paused on the next bait already.
-	var out []Touch
+	var out, sure []Touch
 	self := false
 	for try := 0; try < 40 && len(out) == 0 && !self && len(before) > 0; try++ {
 		time.Sleep(3 * time.Millisecond)
 		for w, n := range before {
-			if w.reads() == n && !w.holds(l.path) {
+			holds := w.holds(l.path)
+			if w.reads() == n && !holds {
 				continue
 			}
 			delete(before, w)
@@ -133,8 +134,19 @@ func (l *leased) caught() []Touch {
 			}
 			t := seen[w]
 			t.Path, t.At = l.path, now
+			if holds || t.names(l.path) {
+				sure = append(sure, t)
+			}
 			out = append(out, t)
 		}
+	}
+	if len(sure) > 0 {
+		return sure
+	}
+	if len(out) > 1 {
+		// Another program with its own file leases let somebody go at the
+		// same moment. Better no name than the wrong one.
+		return []Touch{{Path: l.path, At: now}}
 	}
 	if len(out) == 0 && !self && len(before) == 1 {
 		for w := range before { // opened and closed it without reading
@@ -148,6 +160,16 @@ func (l *leased) caught() []Touch {
 		out = append(out, Touch{Path: l.path, At: now})
 	}
 	return out
+}
+
+// names tells whether the command line mentions the file.
+func (t Touch) names(path string) bool {
+	for _, a := range t.Args {
+		if strings.Contains(a, path) {
+			return true
+		}
+	}
+	return false
 }
 
 type waiter struct {

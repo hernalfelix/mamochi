@@ -1,6 +1,7 @@
 package bait
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,20 @@ import (
 	"testing"
 	"time"
 )
+
+// alone keeps tests of other packages from watching bait at the same time:
+// two watchers on one computer can mix up each other's paused programs.
+func alone(t *testing.T) {
+	for i := 0; i < 600; i++ {
+		l, err := net.Listen("unix", "@mamochi-bait-test")
+		if err == nil {
+			t.Cleanup(func() { l.Close() })
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("another bait test is stuck")
+}
 
 func plant(t *testing.T) (Set, string, []Planted) {
 	t.Helper()
@@ -88,6 +103,9 @@ func next(t *testing.T, c <-chan Touch) Touch {
 }
 
 func TestWatchSeesTheProgram(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		alone(t)
+	}
 	_, _, ps := plant(t)
 	stop := make(chan struct{})
 	defer close(stop)
@@ -128,6 +146,9 @@ func TestWatchSeesTheProgram(t *testing.T) {
 }
 
 func TestWatchTellsTwoProgramsApart(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		alone(t)
+	}
 	if runtime.GOOS != "linux" {
 		t.Skip("linux only")
 	}
