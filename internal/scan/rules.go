@@ -31,8 +31,10 @@ var scriptExt = []string{".py", ".js", ".mjs", ".cjs", ".ts", ".sh", ".bash", ".
 var Rules = []Rule{
 	{
 		Name: "EICAR-Test-File", Severity: detect.High, Category: "antivirus test",
-		Why:    "This is the EICAR antivirus test file. It is harmless and exists to prove that detection works.",
-		Groups: []Group{lits(false, `X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*`)},
+		Why: "This is the EICAR antivirus test file. It is harmless and exists to prove that detection works.",
+		// Matched by hash: a copy of the test string in our own program would make
+		// other antivirus products report Mamochi itself.
+		Prefix: &Prefix{Len: 68, Sum: "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"},
 	},
 	{
 		Name: "CoinMiner.XMRig", Severity: detect.High, Category: string(detect.CryptoMining),

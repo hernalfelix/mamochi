@@ -2,7 +2,9 @@ package scan
 
 import (
 	"archive/zip"
+	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -92,18 +94,23 @@ func TestIntelHashAndTree(t *testing.T) {
 	}
 }
 
-func TestSkipsOwnBinary(t *testing.T) {
-	exe, err := os.Executable() // the test binary is built from this module
-	if err != nil {
-		t.Skip()
+// Other antivirus products scan our program too, so it must not carry a copy
+// of the EICAR test string.
+func TestBinaryHasNoTestVirus(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "mamochi.exe")
+	cmd := exec.Command("go", "build", "-o", exe, "github.com/hernalfelix/mamochi/cmd/mamochi")
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
 	}
-	data, _ := os.ReadFile(exe)
-	if bytesContains(data, "EICAR-STANDARD") && !isMamochi(exe, data) {
-		t.Skip("test binary is not a cmd/ build; covered by integration")
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte("EICAR-STANDARD-"+"ANTIVIRUS")) {
+		t.Fatal("the program contains the EICAR test string")
 	}
 }
-
-func bytesContains(b []byte, s string) bool { return strings.Contains(string(b), s) }
 
 func TestZipArchive(t *testing.T) {
 	dir := t.TempDir()

@@ -1,0 +1,24 @@
+{
+  "RT_GROUP_ICON": { "APP": { "0000": "icon.png" } },
+  "RT_MANIFEST": { "#1": { "0409": {
+    "identity": { "name": "Mamochi", "version": "0.4.1.0" },
+    "description": "Mamochi, the guardian for your computer",
+    "minimum-os": "win10",
+    "execution-level": "as invoker",
+    "long-path-aware": true
+  } } },
+  "RT_VERSION": { "#1": { "0000": {
+    "fixed": { "file_version": "0.4.1.0", "product_version": "0.4.1.0" },
+    "info": { "0409": {
+      "CompanyName": "Mamochi",
+      "FileDescription": "Mamochi, the guardian for your computer",
+      "FileVersion": "0.4.1",
+      "InternalName": "mamochi",
+      "LegalCopyright": "Copyright 2026-2027 Mamochi contributors. Apache License 2.0",
+      "OriginalFilename": "mamochi.exe",
+      "ProductName": "Mamochi",
+      "ProductVersion": "0.4.1",
+      "Comments": "Open source: https://github.com/hernalfelix/mamochi"
+    } }
+  } } }
+}

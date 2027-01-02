@@ -20,7 +20,7 @@ import (
 	"github.com/hernalfelix/mamochi/internal/state"
 )
 
-var version = "0.4.0"
+var version = "0.4.1"
 
 // defaultHub is the hub used when the user has not set one. Release builds
 // set it with -ldflags "-X main.defaultHub=https://...".

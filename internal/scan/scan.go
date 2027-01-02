@@ -306,6 +306,15 @@ type Rule struct {
 	// Groups: every group must match; within a group, at least Min of its
 	// patterns must match (Min 0 means 1).
 	Groups []Group
+	// Prefix, when set, must match the start of the file.
+	Prefix *Prefix
+}
+
+// Prefix identifies a file by the SHA-256 of its first Len bytes, so a known
+// sample can be recognised without shipping a copy of it.
+type Prefix struct {
+	Len int
+	Sum string
 }
 
 // Group is a set of alternative patterns.
@@ -325,6 +334,14 @@ func (r Rule) Match(data []byte, ext string) bool {
 			ok = ok || e == ext
 		}
 		if !ok {
+			return false
+		}
+	}
+	if p := r.Prefix; p != nil {
+		if len(data) < p.Len {
+			return false
+		}
+		if sum := sha256.Sum256(data[:p.Len]); hex.EncodeToString(sum[:]) != p.Sum {
 			return false
 		}
 	}
