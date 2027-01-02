@@ -1,8 +1,7 @@
 name: defender
-on:
-  workflow_dispatch:
-  push:
-    branches: [windows-trust]
+# Mamochi carries malware detection rules, which other antivirus products can
+# mistake for malware. This fails when Microsoft Defender reports our builds.
+on: [push, workflow_dispatch]
 jobs:
   scan:
     runs-on: windows-latest
@@ -11,43 +10,20 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: stable
-      - name: Scan the published and the fresh build with Microsoft Defender
+      - name: Build
+        shell: bash
+        run: scripts/build-agents.sh dist https://mamochi.tech
+      - name: Scan with Microsoft Defender
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Continue'
-          Set-Service WinDefend -StartupType Automatic -ErrorAction SilentlyContinue
-          Start-Service WinDefend -ErrorAction SilentlyContinue
-          Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent NeverSend -ErrorAction SilentlyContinue
-          Get-MpPreference | Select-Object ExclusionPath, DisableRealtimeMonitoring, MAPSReporting | Format-List
           foreach ($p in (Get-MpPreference).ExclusionPath) { Remove-MpPreference -ExclusionPath $p }
           $mp = (Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1).FullName
           if (-not $mp) { $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
           & $mp -SignatureUpdate
-          Get-MpComputerStatus | Select-Object AMRunningMode, AntivirusSignatureVersion, RealTimeProtectionEnabled | Format-List
-          New-Item -ItemType Directory C:\scan | Out-Null
-          Invoke-WebRequest https://mamochi.tech/download/mamochi-windows-amd64.exe -OutFile C:\scan\published.exe
-          $env:CGO_ENABLED = '0'
-          bash -c "scripts/build-agents.sh /c/scan/dist https://mamochi.tech"
-          foreach ($f in 'C:\scan\published.exe', 'C:\scan\dist\mamochi-windows-amd64.exe', 'C:\scan\dist\mamochi-windows-arm64.exe') {
-            Write-Output "=== $f"
-            if (-not (Test-Path $f)) { Write-Output 'MISSING (removed on write?)'; continue }
-            & $mp -Scan -ScanType 3 -File $f -DisableRemediation
-            Write-Output "exit $LASTEXITCODE (0 clean, 2 threat)"
+          $bad = 0
+          foreach ($f in Get-ChildItem dist\*.exe) {
+            & $mp -Scan -ScanType 3 -File $f.FullName -DisableRemediation
+            Write-Output "$($f.Name): exit $LASTEXITCODE"
+            if ($LASTEXITCODE -ne 0) { $bad++ }
           }
-          Write-Output '=== parts'
-          $pkgs = @('EMPTY') + (go list -deps ./cmd/mamochi | Select-String 'hernalfelix|gopsutil|wmi|go-ole|^net/http$' | ForEach-Object { $_.Line } | Where-Object { $_ -notmatch 'cmd/mamochi' })
-          foreach ($p in $pkgs) {
-            New-Item -ItemType Directory -Force internal/part | Out-Null
-            $imp = if ($p -eq 'EMPTY') { '' } else { "import _ `"$p`"" }
-            Set-Content internal/part/main.go "package main`n$imp`nfunc main() {}"
-            go build -trimpath -ldflags '-s -w' -o C:\scan\part.exe ./internal/part
-            if ($LASTEXITCODE) { Write-Output "PART $p BUILD-FAILED"; continue }
-            $r = (& $mp -Scan -ScanType 3 -File C:\scan\part.exe -DisableRemediation | Select-String 'Threat  ') -join ' '
-            Write-Output "PART $p => $(if ($r) { $r.Trim() } else { 'clean' })"
-          }
-          go build -trimpath -o C:\scan\full-symbols.exe ./cmd/mamochi
-          $r = (& $mp -Scan -ScanType 3 -File C:\scan\full-symbols.exe -DisableRemediation | Select-String 'Threat  ') -join ' '
-          Write-Output "PART full build with symbols => $(if ($r) { $r.Trim() } else { 'clean' })"
-          Get-MpThreatDetection | Format-List
-          Get-MpThreat | Select-Object ThreatName, SeverityID | Format-List
-          exit 0
+          exit $bad

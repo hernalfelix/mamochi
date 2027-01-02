@@ -4,6 +4,9 @@
 #
 #   scripts/build-agents.sh OUTDIR [HUB_URL]
 #
+# Builds keep their symbols: a stripped Windows build was reported by Microsoft
+# Defender as ransomware, and anyone can inspect an unstripped one.
+#
 # HUB_URL becomes the agent's default hub, so users only need to run
 # "mamochi" and "mamochi link".
 set -euo pipefail
@@ -28,7 +31,7 @@ for t in "${targets[@]}"; do
   read -r os arch label ext <<<"$t"
   file="mamochi-$os-$arch$ext"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-    -ldflags "-s -w -X main.defaultHub=$hub $vflag" \
+    -ldflags "-X main.defaultHub=$hub $vflag" \
     -o "$out/$file" ./cmd/mamochi
   size=$(du -m "$out/$file" | cut -f1)
   [[ $json == "[" ]] || json+=","
