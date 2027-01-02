@@ -121,7 +121,12 @@ func (s *Server) Handler() http.Handler {
 	site, _ := fs.Sub(webFS, "web")
 	mux.Handle("GET /", siteHandler(site))
 	if s.Downloads != "" {
-		mux.Handle("GET /download/", http.StripPrefix("/download/", http.FileServer(http.Dir(s.Downloads))))
+		files := http.StripPrefix("/download/", http.FileServer(http.Dir(s.Downloads)))
+		mux.HandleFunc("GET /download/", func(w http.ResponseWriter, r *http.Request) {
+			// Always check for a newer build instead of serving a stale copy.
+			w.Header().Set("Cache-Control", "no-cache")
+			files.ServeHTTP(w, r)
+		})
 	}
 
 	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {

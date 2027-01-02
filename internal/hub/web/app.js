@@ -657,7 +657,7 @@
       const list = await r.json();
       if (!list.length) return;
       const box = $('downloads');
-      box.replaceChildren(...list.map((d) => { const a = el('a', 'dl', d.label); a.href = 'download/' + encodeURIComponent(d.file); a.setAttribute('download', ''); const s = el('small', null, d.size); a.append(s); return a; }));
+      box.replaceChildren(...list.map((d) => { const a = el('a', 'dl', d.label); a.href = 'download/' + encodeURIComponent(d.file) + (d.v ? '?v=' + encodeURIComponent(d.v) : ''); a.setAttribute('download', ''); const s = el('small', null, d.size); a.append(s); return a; }));
       box.hidden = false;
       $('goInstall').hidden = true;
       const mine = /Win/.test(navigator.platform) ? 'windows' : /Mac/.test(navigator.platform) ? 'darwin' : /Linux/.test(navigator.platform) ? 'linux' : '';

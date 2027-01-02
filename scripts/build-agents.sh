@@ -34,8 +34,10 @@ for t in "${targets[@]}"; do
     -ldflags "-X main.defaultHub=$hub $vflag" \
     -o "$out/$file" ./cmd/mamochi
   size=$(du -m "$out/$file" | cut -f1)
+  # The link carries the hash, so a CDN never serves an older build.
+  sum=$(sha256sum "$out/$file" | cut -c1-12)
   [[ $json == "[" ]] || json+=","
-  json+="{\"file\":\"$file\",\"os\":\"$os\",\"arch\":\"$arch\",\"label\":\"${label//_/ }\",\"size\":\"${size} MB\"}"
+  json+="{\"file\":\"$file\",\"os\":\"$os\",\"arch\":\"$arch\",\"label\":\"${label//_/ }\",\"size\":\"${size} MB\",\"v\":\"$sum\"}"
 done
 json+="]"
 printf '%s\n' "$json" >"$out/index.json"
