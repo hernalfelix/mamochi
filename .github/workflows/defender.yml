@@ -34,6 +34,20 @@ jobs:
             & $mp -Scan -ScanType 3 -File $f -DisableRemediation
             Write-Output "exit $LASTEXITCODE (0 clean, 2 threat)"
           }
+          Write-Output '=== parts'
+          $pkgs = @('EMPTY') + (go list -deps ./cmd/mamochi | Select-String 'hernalfelix|gopsutil|wmi|go-ole|^net/http$' | ForEach-Object { $_.Line } | Where-Object { $_ -notmatch 'cmd/mamochi' })
+          foreach ($p in $pkgs) {
+            New-Item -ItemType Directory -Force internal/part | Out-Null
+            $imp = if ($p -eq 'EMPTY') { '' } else { "import _ `"$p`"" }
+            Set-Content internal/part/main.go "package main`n$imp`nfunc main() {}"
+            go build -trimpath -ldflags '-s -w' -o C:\scan\part.exe ./internal/part
+            if ($LASTEXITCODE) { Write-Output "PART $p BUILD-FAILED"; continue }
+            $r = (& $mp -Scan -ScanType 3 -File C:\scan\part.exe -DisableRemediation | Select-String 'Threat  ') -join ' '
+            Write-Output "PART $p => $(if ($r) { $r.Trim() } else { 'clean' })"
+          }
+          go build -trimpath -o C:\scan\full-symbols.exe ./cmd/mamochi
+          $r = (& $mp -Scan -ScanType 3 -File C:\scan\full-symbols.exe -DisableRemediation | Select-String 'Threat  ') -join ' '
+          Write-Output "PART full build with symbols => $(if ($r) { $r.Trim() } else { 'clean' })"
           Get-MpThreatDetection | Format-List
           Get-MpThreat | Select-Object ThreatName, SeverityID | Format-List
           exit 0
